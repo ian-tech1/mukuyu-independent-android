@@ -1,0 +1,5 @@
+Mukuyu Independent Help Guide
+
+Overview, Learners, Enter marks (CAT1/CAT2), Analysis, Report cards, Mark lists, Timetable, Staff, Calendar, Teacher sync, Backup import/export, Auto-update.
+Filters: Grade, Stream, Term, Year, Exam. Missing marks excluded.
+Teacher sync: admin creates school, shares invite code, teachers join, offline changes sync on reconnect.

@@ -18,6 +18,8 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.ImageView;
+import android.graphics.BitmapFactory;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
@@ -136,7 +138,7 @@ public class MainActivity extends Activity {
             case "Settings": settings(); break;
             case "Calendar": calendar(); break;
             case "Music / Videos / TV": media(); break;
-            case "Textbooks": generic("textbooks","Textbooks","Add textbook / issue record"); break;
+            case "Textbooks": library(); break;
             case "School Services": generic("services","School Services","Add service record"); break;
             case "Parents Feedback": generic("feedback","Parents Feedback","Add feedback"); break;
             case "Notifications": generic("notifications","Notifications","Add notification"); break;
@@ -178,6 +180,32 @@ public class MainActivity extends Activity {
     }
     private void empty(LinearLayout c, String msg) { c.addView(text(msg, 15, MUTED, false)); }
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+    private void assetImage(LinearLayout parent, String name) {
+        try { ImageView iv=new ImageView(this);
+            iv.setImageBitmap(BitmapFactory.decodeStream(getAssets().open("images/"+name+".jpg")));
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP); iv.setAdjustViewBounds(true);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(190)); lp.setMargins(0,dp(6),0,dp(10));
+            iv.setLayoutParams(lp); parent.addView(iv);
+        } catch(Exception ignored) {}
+    }
+    private String assetText(String path) {
+        try { StringBuilder sb=new StringBuilder();
+            try(BufferedReader r=new BufferedReader(new InputStreamReader(getAssets().open(path),StandardCharsets.UTF_8))){
+                String line; while((line=r.readLine())!=null) sb.append(line).append("\n"); }
+            return sb.toString();
+        } catch(Exception e){ return "Resource not found: "+path; }
+    }
+    private void library() {
+        LinearLayout head=card(); assetImage(head,"library");
+        head.addView(text("Offline Library",22,MAROON,true));
+        head.addView(text("CBC revision notes Grade 7-9, all 9 subjects, help and calendar guides. Works offline.",15,MUTED,false));
+        try { String[] files=getAssets().list("library"); if(files!=null) for(String f:files){
+            LinearLayout c=card(); c.addView(text(f.replace("-"," ").replace(".txt",""),17,INK,true));
+            button(c,"Read offline",v->new AlertDialog.Builder(this).setTitle(f)
+                .setMessage(assetText("library/"+f)).setPositiveButton("Close",null).show());
+        }} catch(Exception ignored) {}
+        generic("textbooks","Textbook records","Add textbook / issue record");
+    }
 
     private EditText field(LinearLayout form, String hint, String value) {
         EditText e = new EditText(this);
@@ -244,7 +272,7 @@ public class MainActivity extends Activity {
 
     // ---------- Dashboard ----------
     private void dashboard() {
-        LinearLayout c = card();
+        LinearLayout c = card(); assetImage(c,"hero-school");
         c.addView(text("A brighter school day starts here", 26, MAROON, true));
         c.addView(text("Exam portal for Grade 7, Grade 8 and Grade 9", 16, GOLD, true));
         c.addView(text(schoolName() + (motto().isEmpty() ? "" : "\n" + motto()), 15, MUTED, false));
@@ -783,7 +811,7 @@ public class MainActivity extends Activity {
         if(db.learners().count()==0){LinearLayout c=card();empty(c,"Add learners first.");}
     }
     private void calendar(){
-        LinearLayout head=card(); head.addView(text("Calendar",22,MAROON,true));
+        LinearLayout head=card(); assetImage(head,"calendar"); head.addView(text("Calendar",22,MAROON,true));
         head.addView(text("Kenya term dates 2027 (junior): Term 1 4 Jan–9 Apr · Term 2 3 May–30 Jul · Term 3 30 Aug–5 Nov. Confirm against Ministry revisions.",15,INK,false));
         button(head,"＋ Add school event",v->genericForm("calendar",null));
         for(Db.Record r:db.records().byType("calendar")){
@@ -793,7 +821,7 @@ public class MainActivity extends Activity {
         }
     }
     private void media(){
-        LinearLayout head=card(); head.addView(text("Music / Videos / TV",22,MAROON,true));
+        LinearLayout head=card(); assetImage(head,"music-tv"); head.addView(text("Music / Videos / TV",22,MAROON,true));
         head.addView(text("Internet required for streaming. Opens in browser/YouTube; nothing streams offline.",14,MUTED,false));
         String[][] links={{"🎵 Gospel music (YouTube search)","https://www.youtube.com/results?search_query=kenya+gospel+music"},
         {"🎤 Worship & Praise","https://www.youtube.com/results?search_query=worship+and+praise+kenya"},

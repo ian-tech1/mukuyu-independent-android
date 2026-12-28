@@ -98,3 +98,10 @@ Still independent: local DB + own Supabase teacher sync, not website DB.
   EE1–BE2 grading; missing marks excluded. Position is within learner's class.
 - Backup import/export and Supabase sync preserve exam; re-import dedupes
   learners and marks. Real learner/marks data is never in repo — import privately.
+
+## v4 bundled assets (>10 MB APK)
+High-resolution branding/background/thumbnail images in `app/src/main/assets/images/`
+(hero, library, 9 subjects, calendar, music/TV, report, teachers, textbooks, welcome,
+analysis, staff, events) used on Overview/Textbooks/Calendar/Music-TV, plus offline
+CBC library notes Grade 7-9 for all 9 subjects and help/calendar/schemes guides in
+`assets/library/`, readable in Textbooks → Offline Library.
