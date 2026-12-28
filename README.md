@@ -128,3 +128,7 @@ CBC library notes Grade 7-9 for all 9 subjects and help/calendar/schemes guides 
 
 ## v6 — all website features (independent)
 Attendance, homework, holiday wishes, parent contacts, report codes/slips/bulk paste learners, learner gender/status/cohort, staff email/initials/permissions, timetable periods, school profile, grading remarks, database usage, hide/show sections, roles/download block setting, generic records sync (textbooks/services/feedback/notifications/newsletters/mail/calendar/homework/attendance/wishes/periods/subjects). Email auto-sending/streaming remain internet-only and are labelled; share intents provided.
+
+
+## v7 parity loop
+Self Check tab (auto error check), Download update tab, duplicate-variable compile fix, all website modules retained.

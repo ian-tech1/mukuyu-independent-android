@@ -60,7 +60,7 @@ public class MainActivity extends Activity {
             "Timetable", "School Services", "Documents", "Parents Feedback", "Notifications",
             "Newsletters", "Analysis", "Report cards", "Mark lists", "Students progress",
             "Staff", "Mail log", "Settings", "Calendar", "Music / Videos / TV",
-            "Attendance", "Homework", "Holiday Wishes", "Parent Contacts"};
+            "Attendance", "Homework", "Holiday Wishes", "Parent Contacts", "Self Check", "Download update"};
     private static final String[] SUBJECTS = {"MATHEMATICS", "ENGLISH", "KISWAHILI",
             "SOCIAL STUDIES", "CHRISTIAN RELIGIOUS EDUCATION", "INTEGRATED SCIENCE",
             "AGRICULTURE AND NUTRITION", "CREATIVE ARTS & SPORTS", "PRETECHNICAL STUDIES"};
@@ -155,6 +155,8 @@ public class MainActivity extends Activity {
             case "Homework": generic("homework","Homework","Add homework task"); break;
             case "Holiday Wishes": wishes(); break;
             case "Parent Contacts": parentContacts(); break;
+            case "Self Check": selfCheck(); break;
+            case "Download update": updateTab(); break;
             default: dashboard();
         }
     }
@@ -1019,6 +1021,30 @@ public class MainActivity extends Activity {
     }
 
     // ---------- Settings / backup ----------
+
+    private void selfCheck(){
+        LinearLayout c=card(); c.addView(text("Self Check — auto error check",20,MAROON,true));
+        StringBuilder sb=new StringBuilder();
+        sb.append("Learners: ").append(db.learners().count()).append("\n");
+        sb.append("Marks: ").append(db.marks().count()).append(" (missing excluded, never zero)\n");
+        sb.append("Staff: ").append(db.staff().count()).append(" · Records: ").append(db.records().count()).append("\n");
+        sb.append("Login configured: ").append(SyncManager.configured()).append(" · Signed in: ").append(SyncManager.signedIn(this)).append("\n");
+        sb.append("School code: ").append(SyncManager.schoolCode(this).isEmpty()?"not joined yet":SyncManager.schoolCode(this)).append("\n");
+        int dup=0; java.util.Set<String> seen=new java.util.HashSet<>();
+        for(Db.Learner l:db.learners().all()){String k=(l.name+"|"+l.grade+"|"+l.stream).toLowerCase(Locale.US); if(!seen.add(k))dup++;}
+        sb.append("Possible duplicate learners: ").append(dup).append("\n");
+        int bad=0; for(Db.Mark mk:db.marks().all()) if(mk.score<0||mk.score>100)bad++;
+        sb.append("Marks outside 0-100: ").append(bad).append("\n");
+        sb.append("All website tabs present: ").append(MODULES.length).append(" modules\n");
+        c.addView(text(sb.toString(),15,INK,false));
+        button(c,"Sync now (fix sync errors)",v->SyncManager.syncNow(this,(ok,msg)->runOnUiThread(()->{toast(msg);show("Self Check");})));
+        button(c,"Check for app update",v->UpdateChecker.check(this,true));
+    }
+    private void updateTab(){
+        LinearLayout c=card(); c.addView(text("Download update",20,MAROON,true));
+        c.addView(text("App auto-checks GitHub Releases. Updating installs over this app and keeps all data.",14,MUTED,false));
+        button(c,"Check for update now",v->UpdateChecker.check(this,true));
+    }
     private void settings() {
         LinearLayout c = card();
         c.addView(text("Settings", 20, MAROON, true));
