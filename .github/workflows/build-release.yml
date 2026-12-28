@@ -33,6 +33,9 @@ jobs:
             echo "::warning::ANDROID_KEYSTORE_BASE64 secret not set — APK will be debug-signed. First install works, but a later differently-signed APK cannot update it keeping data. Add the keystore secrets (see README)."
           fi
 
+      - name: Make gradlew executable
+        run: chmod +x gradlew && ls -la && java -version
+
       - name: Unit tests + build release APK
         env:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
