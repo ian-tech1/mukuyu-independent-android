@@ -35,6 +35,7 @@ public final class Db {
         public String stream = "";     // e.g. NORTH
         public String guardian = "";
         public String phone = "";
+        public String gender=""; public String status="active"; public String cohort=""; public String reportCode="";
     }
 
     @Entity(tableName = "staff")
@@ -44,7 +45,7 @@ public final class Db {
         public String name = "";
         public String role = "";       // Teacher, Deputy, Headteacher...
         public String subject = "";
-        public String phone = "";
+        public String phone = ""; public String email=""; public String initials=""; public String permissions="";
     }
 
     @Entity(tableName = "marks")
@@ -85,9 +86,13 @@ public final class Db {
         @PrimaryKey(autoGenerate = true) public long id;
         public String type = ""; public String title = ""; public String body = "";
         public String date = ""; public long addedAt;
+        public String uuid=""; public long updatedAt; public int deleted; public String deviceId="";
     }
     @Dao public interface RecordDao {
-        @Query("SELECT * FROM records WHERE type=:type ORDER BY addedAt DESC") List<Record> byType(String type);
+        @Query("SELECT * FROM records WHERE type=:type AND deleted=0 ORDER BY addedAt DESC") List<Record> byType(String type);
+        @Query("SELECT * FROM records") List<Record> allSync();
+        @Query("SELECT * FROM records WHERE uuid=:u") Record byUuid(String u);
+        @Query("SELECT COUNT(*) FROM records WHERE deleted=0") int count();
         @Insert long insert(Record r); @Update void update(Record r); @Delete void delete(Record r);
     }
     @Entity(tableName = "settings")
@@ -148,7 +153,7 @@ public final class Db {
     }
 
     @Database(entities = {Learner.class, Staff.class, Mark.class, TimetableEntry.class,
-            DocumentMeta.class, Setting.class, Record.class}, version = 4, exportSchema = false)
+            DocumentMeta.class, Setting.class, Record.class}, version = 5, exportSchema = false)
     public abstract static class AppDb extends RoomDatabase {
         public abstract LearnerDao learners();
         public abstract StaffDao staff();
@@ -182,6 +187,19 @@ public final class Db {
             db.execSQL("ALTER TABLE marks ADD COLUMN exam TEXT NOT NULL DEFAULT 'CAT 1'");
         }
     };
+    static final Migration MIGRATION_4_5 = new Migration(4, 5) {
+        @Override public void migrate(SupportSQLiteDatabase db) {
+            for(String col:new String[]{"gender","status","cohort","reportCode"})
+                db.execSQL("ALTER TABLE learners ADD COLUMN "+col+" TEXT NOT NULL DEFAULT ''");
+            db.execSQL("UPDATE learners SET status='active' WHERE status=''");
+            for(String col:new String[]{"email","initials","permissions"})
+                db.execSQL("ALTER TABLE staff ADD COLUMN "+col+" TEXT NOT NULL DEFAULT ''");
+            db.execSQL("ALTER TABLE records ADD COLUMN uuid TEXT NOT NULL DEFAULT ''");
+            db.execSQL("ALTER TABLE records ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE records ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0");
+            db.execSQL("ALTER TABLE records ADD COLUMN deviceId TEXT NOT NULL DEFAULT ''");
+        }
+    };
     private static AppDb instance;
     public static synchronized AppDb get(Context ctx) {
         if (instance == null) {
@@ -190,7 +208,7 @@ public final class Db {
                     // Small on-device data set; main-thread queries keep v1 simple
                     // and instant. Revisit if records grow into the thousands.
                     .allowMainThreadQueries()
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build();
         }
         return instance;

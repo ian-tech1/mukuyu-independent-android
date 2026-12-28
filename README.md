@@ -105,3 +105,26 @@ High-resolution branding/background/thumbnail images in `app/src/main/assets/ima
 analysis, staff, events) used on Overview/Textbooks/Calendar/Music-TV, plus offline
 CBC library notes Grade 7-9 for all 9 subjects and help/calendar/schemes guides in
 `assets/library/`, readable in Textbooks → Offline Library.
+
+## v5 website-style Teacher Login + login fixes
+- First screen (until signed in) is a website-style login: maroon/gold/cream,
+  MUKUYU JUNIOR SCHOOL PORTAL, "A brighter school day starts here",
+  Motto · Hard Work Pays, email+password card, Sign in / Create account toggle,
+  show/hide password, Forgot password, Continue offline. After login:
+  create school (admin, invite code) or join with invite code, Sync now, Sign out.
+  Settings now links to Teacher Login instead of burying the form.
+- Fixes: Prefer:return=minimal no longer sent on auth/RPC (it emptied
+  create/join-school responses); access-token refresh before expiry + one
+  401 retry (login previously broke after ~1 hour); school membership
+  restored automatically after sign-in on a new phone; email trimmed/lowercased
+  with validation, password >=6, invite code 8 chars; plain-English errors
+  (wrong password, email not confirmed, already registered, invalid code,
+  no internet, timeout, rate limit); sign-out clears session + server logout;
+  CI fails loudly if SUPABASE_URL/SUPABASE_ANON_KEY secrets are missing and
+  build.gradle trims/strips stray quotes from them.
+- Backend unchanged: dedicated Supabase project, confirm-email OFF recommended.
+  Optional: re-run supabase/schema.sql to add my_school() RPC (app also works
+  without it via school_members query).
+
+## v6 — all website features (independent)
+Attendance, homework, holiday wishes, parent contacts, report codes/slips/bulk paste learners, learner gender/status/cohort, staff email/initials/permissions, timetable periods, school profile, grading remarks, database usage, hide/show sections, roles/download block setting, generic records sync (textbooks/services/feedback/notifications/newsletters/mail/calendar/homework/attendance/wishes/periods/subjects). Email auto-sending/streaming remain internet-only and are labelled; share intents provided.

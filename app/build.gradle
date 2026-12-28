@@ -26,8 +26,12 @@ android {
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         // Teacher-sync backend (dedicated Supabase project). Publishable anon
         // key only — RLS protects data. Empty = sync disabled, app local-only.
-        buildConfigField "String", "SUPABASE_URL", "\"" + (System.getenv('SUPABASE_URL') ?: '') + "\""
-        buildConfigField "String", "SUPABASE_ANON_KEY", "\"" + (System.getenv('SUPABASE_ANON_KEY') ?: '') + "\""
+        // Trim + strip stray quotes/newlines from CI secrets, a common cause
+        // of "login not configured / invalid API key" in shipped APKs.
+        def supaUrl = (System.getenv('SUPABASE_URL') ?: '').trim().replaceAll('^["\']|["\']$', '').replaceAll('/+$', '')
+        def supaKey = (System.getenv('SUPABASE_ANON_KEY') ?: '').trim().replaceAll('^["\']|["\']$', '')
+        buildConfigField "String", "SUPABASE_URL", "\"" + supaUrl + "\""
+        buildConfigField "String", "SUPABASE_ANON_KEY", "\"" + supaKey + "\""
     }
     signingConfigs {
         if (hasReleaseKey) {

@@ -96,3 +96,19 @@ end $$;
 
 grant execute on function public.create_school(text) to authenticated;
 grant execute on function public.join_school(text) to authenticated;
+
+-- Restore membership after sign-in on a new phone (app also queries
+-- school_members directly, so this is a convenience/future-proofing).
+create or replace function public.my_school()
+returns json language plpgsql security definer set search_path = public as $$
+declare r record;
+begin
+  if auth.uid() is null then raise exception 'not signed in'; end if;
+  select m.school_id, m.role, s.invite_code, s.name into r
+    from public.school_members m join public.schools s on s.id=m.school_id
+   where m.user_id=auth.uid() limit 1;
+  if r is null then return null; end if;
+  return json_build_object('school_id',r.school_id,'role',r.role,
+                           'invite_code',r.invite_code,'school_name',r.name);
+end $$;
+grant execute on function public.my_school() to authenticated;

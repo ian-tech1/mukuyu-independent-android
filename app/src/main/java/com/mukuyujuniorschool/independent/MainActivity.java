@@ -56,10 +56,11 @@ import java.util.Map;
 public class MainActivity extends Activity {
     private static final int MAROON = 0xFF6B1220, GOLD = 0xFFC9A227, INK = 0xFF241A12,
             MUTED = 0xFF6E5F52, CARD = 0xFFFFFFFF, LINE = 0xFFE8DCC8;
-    private static final String[] MODULES = {"Overview", "Textbooks", "Learners", "Enter marks",
+    private static final String[] MODULES = {"Teacher Login", "Overview", "Textbooks", "Learners", "Enter marks",
             "Timetable", "School Services", "Documents", "Parents Feedback", "Notifications",
             "Newsletters", "Analysis", "Report cards", "Mark lists", "Students progress",
-            "Staff", "Mail log", "Settings", "Calendar", "Music / Videos / TV"};
+            "Staff", "Mail log", "Settings", "Calendar", "Music / Videos / TV",
+            "Attendance", "Homework", "Holiday Wishes", "Parent Contacts"};
     private static final String[] SUBJECTS = {"MATHEMATICS", "ENGLISH", "KISWAHILI",
             "SOCIAL STUDIES", "CHRISTIAN RELIGIOUS EDUCATION", "INTEGRATED SCIENCE",
             "AGRICULTURE AND NUTRITION", "CREATIVE ARTS & SPORTS", "PRETECHNICAL STUDIES"};
@@ -94,7 +95,9 @@ public class MainActivity extends Activity {
         findViewById(R.id.menuBtn).setOnClickListener(v -> findViewById(R.id.drawerWrap).setVisibility(View.VISIBLE));
         findViewById(R.id.drawerScrim).setOnClickListener(v -> findViewById(R.id.drawerWrap).setVisibility(View.GONE));
         refreshHeader();
-        show("Overview");
+        // Website-style login is the first screen until signed in;
+        // "Continue offline" on that screen still opens the full app.
+        show(SyncManager.signedIn(this) ? "Overview" : "Teacher Login");
         UpdateChecker.check(this, false);
         SyncManager.autoSyncOnReconnect(this);
     }
@@ -106,6 +109,7 @@ public class MainActivity extends Activity {
     private void stampStaff(Db.Staff s){ s.uuid=SyncManager.stamp(this,s.uuid); s.updatedAt=System.currentTimeMillis(); s.deviceId=SyncManager.deviceId(this); }
     private void stampMark(Db.Mark m){ m.uuid=SyncManager.stamp(this,m.uuid); m.updatedAt=System.currentTimeMillis(); m.deviceId=SyncManager.deviceId(this);
         Db.Learner l=db.learners().byId(m.learnerId); if(l!=null) m.learnerUuid=l.uuid; }
+    private void stampRecord(Db.Record r){ r.uuid=SyncManager.stamp(this,r.uuid); r.updatedAt=System.currentTimeMillis(); r.deviceId=SyncManager.deviceId(this); }
     private void stampTimetable(Db.TimetableEntry e){ e.uuid=SyncManager.stamp(this,e.uuid); e.updatedAt=System.currentTimeMillis(); e.deviceId=SyncManager.deviceId(this); }
 
     private void refreshHeader() {
@@ -123,6 +127,8 @@ public class MainActivity extends Activity {
             b.setBackgroundColor(sel ? GOLD : Color.TRANSPARENT);
             b.setTextColor(sel ? INK : Color.WHITE);
         }
+        for (int i = 0; i < MODULES.length; i++)
+            navButtons.get(i).setVisibility("1".equals(Db.setting(this,"hide_"+MODULES[i],"0")) && !MODULES[i].equals("Settings") ? View.GONE : View.VISIBLE);
         ((TextView) findViewById(R.id.moduleTitle)).setText(m);
         content.removeAllViews();
         switch (m) {
@@ -136,6 +142,7 @@ public class MainActivity extends Activity {
             case "Staff": staff(); break;
             case "Documents": documents(); break;
             case "Settings": settings(); break;
+            case "Teacher Login": login(); break;
             case "Calendar": calendar(); break;
             case "Music / Videos / TV": media(); break;
             case "Textbooks": library(); break;
@@ -144,6 +151,10 @@ public class MainActivity extends Activity {
             case "Notifications": generic("notifications","Notifications","Add notification"); break;
             case "Newsletters": generic("newsletters","Newsletters","Add newsletter"); break;
             case "Mail log": generic("maillog","Mail log","Add mail log entry"); break;
+            case "Attendance": attendance(); break;
+            case "Homework": generic("homework","Homework","Add homework task"); break;
+            case "Holiday Wishes": wishes(); break;
+            case "Parent Contacts": parentContacts(); break;
             default: dashboard();
         }
     }
@@ -305,6 +316,14 @@ public class MainActivity extends Activity {
         LinearLayout head = card();
         head.addView(text("Learners (" + db.learners().count() + ")", 20, MAROON, true));
         button(head, "＋ Add learner", v -> learnerForm(null));
+        button(head, "📋 Paste / bulk add learners", v -> bulkLearners());
+        button(head, "🔢 Generate report codes (all missing)", v -> { int n=0;
+            for(Db.Learner l:db.learners().all()) if(l.reportCode==null||l.reportCode.isEmpty()){l.reportCode=reportCode(l);stampLearner(l);db.learners().update(l);n++;}
+            toast(n+" report codes generated"); show("Learners"); });
+        button(head, "🖨 Share report-code slips", v -> { StringBuilder sb=new StringBuilder(schoolName()+" REPORT CODE SLIPS\n");
+            for(Db.Learner l:filteredLearners()) sb.append(l.name).append(" · ").append(l.grade).append(" ").append(l.stream)
+              .append(" · Adm ").append(l.admissionNo).append(" · Code ").append(l.reportCode).append("\n");
+            shareText(sb.toString(),"Report code slips"); });
         filterCard(true);
         List<Db.Learner> all = filteredLearners();
         head.addView(text("Showing "+all.size()+" of "+db.learners().count(),14,MUTED,false));
@@ -314,6 +333,8 @@ public class MainActivity extends Activity {
             c.addView(text(l.name, 18, INK, true));
             c.addView(text(join(" · ", l.grade, l.stream,
                     l.admissionNo.isEmpty() ? "" : "Adm " + l.admissionNo), 14, MUTED, false));
+            c.addView(text(join(" · ", l.gender, l.status, l.cohort.isEmpty()?"":"Cohort "+l.cohort,
+                    l.reportCode.isEmpty()?"":"Code "+l.reportCode),14,MUTED,false));
             if (!l.guardian.isEmpty() || !l.phone.isEmpty())
                 c.addView(text(join(" · ", l.guardian, l.phone), 14, MUTED, false));
             button(c, "Edit", v -> learnerForm(l));
@@ -330,6 +351,10 @@ public class MainActivity extends Activity {
         EditText adm = field(f, "Admission number", l.admissionNo);
         f.addView(text("Grade",14,MUTED,true)); Spinner grade = spinner(f, GRADES, l.grade.isEmpty()?GRADES[0]:l.grade);
         f.addView(text("Stream",14,MUTED,true)); Spinner stream = spinner(f, STREAMS, l.stream.isEmpty()?STREAMS[0]:l.stream);
+        f.addView(text("Gender",14,MUTED,true)); Spinner gender=spinner(f,new String[]{"","Female","Male"},l.gender);
+        f.addView(text("Status",14,MUTED,true)); Spinner status=spinner(f,new String[]{"active","inactive","transferred","alumni"},l.status.isEmpty()?"active":l.status);
+        EditText cohort=field(f,"Entry cohort year",l.cohort);
+        EditText code=field(f,"Report code (blank = auto)",l.reportCode);
         EditText guardian = field(f, "Parent/guardian name", l.guardian);
         EditText phone = field(f, "Parent phone", l.phone);
         phone.setInputType(InputType.TYPE_CLASS_PHONE);
@@ -339,6 +364,10 @@ public class MainActivity extends Activity {
             l.admissionNo = adm.getText().toString().trim();
             l.grade = GRADES[grade.getSelectedItemPosition()];
             l.stream = STREAMS[stream.getSelectedItemPosition()];
+            l.gender=new String[]{"","Female","Male"}[gender.getSelectedItemPosition()];
+            l.status=new String[]{"active","inactive","transferred","alumni"}[status.getSelectedItemPosition()];
+            l.cohort=cohort.getText().toString().trim(); l.reportCode=code.getText().toString().trim();
+            if(l.reportCode.isEmpty()) l.reportCode=reportCode(l);
             l.guardian = guardian.getText().toString().trim();
             l.phone = phone.getText().toString().trim();
             stampLearner(l); if (existing == null) db.learners().insert(l); else db.learners().update(l);
@@ -356,7 +385,7 @@ public class MainActivity extends Activity {
         for (Db.Staff s : all) {
             LinearLayout c = card();
             c.addView(text(s.name, 18, INK, true));
-            c.addView(text(join(" · ", s.role, s.subject, s.phone), 14, MUTED, false));
+            c.addView(text(join(" · ", s.role, s.subject, s.phone, s.email, s.initials, s.permissions), 14, MUTED, false));
             button(c, "Edit", v -> staffForm(s));
             button(c, "Delete", v -> confirm("Delete staff member",
                     "Delete " + s.name + "?", () -> { s.deleted=1; stampStaff(s); db.staff().update(s); }));
@@ -370,12 +399,15 @@ public class MainActivity extends Activity {
         EditText subject = field(f, "Subject", s.subject);
         EditText phone = field(f, "Phone", s.phone);
         phone.setInputType(InputType.TYPE_CLASS_PHONE);
+        EditText email=field(f,"Email",s.email); EditText initials=field(f,"Initials",s.initials);
+        EditText perms=field(f,"Permissions (settings,staff,import,calendar,downloads)",s.permissions);
         formDialog(existing == null ? "Add staff member" : "Edit staff member", f, () -> {
             if (name.getText().toString().trim().isEmpty()) { toast("Name is required"); return; }
             s.name = name.getText().toString().trim();
             s.role = role.getText().toString().trim();
             s.subject = subject.getText().toString().trim();
-            s.phone = phone.getText().toString().trim();
+            s.phone = phone.getText().toString().trim(); s.email=email.getText().toString().trim();
+            s.initials=initials.getText().toString().trim(); s.permissions=perms.getText().toString().trim();
             stampStaff(s); if (existing == null) db.staff().insert(s); else db.staff().update(s);
             toast("Saved " + s.name);
         });
@@ -501,6 +533,10 @@ public class MainActivity extends Activity {
         }
         List<Double> allScores = new ArrayList<>();
         for (Db.Mark m : all) allScores.add(m.score);
+        LinearLayout dist=card(); dist.addView(text("Grade distribution",18,MAROON,true));
+        for(String g:new String[]{"EE1","EE2","ME1","ME2","AE1","AE2","BE1","BE2"}){int n=0;
+            for(Db.Mark m:all) if(Calc.grade(m.score).equals(g)) n++;
+            dist.addView(text(g+": "+n+" marks",15,INK,false));}
         LinearLayout o = card();
         o.addView(text("Overall", 18, MAROON, true));
         o.addView(text("School mean " + Calc.fmt(Calc.mean(allScores)) + " · "
@@ -561,6 +597,10 @@ public class MainActivity extends Activity {
             sb.append("\nPosition: ").append(Calc.position(Calc.total(scores), totals))
               .append(" of ").append(totals.size()).append(" in class");
         }
+        if(!l.reportCode.isEmpty()) sb.append("\nReport code: ").append(l.reportCode);
+        int[] att=attendanceFor(l); if(att[1]>0) sb.append("\nAttendance: ").append(att[0]).append("/").append(att[1]);
+        String remark=Db.setting(this,"remark_"+Calc.grade(mean),"");
+        if(!remark.isEmpty()) sb.append("\nClass teacher remark: ").append(remark);
         sb.append("\n\nGenerated by Mukuyu Independent app (offline, on-device).");
         return sb.toString();
     }
@@ -645,6 +685,8 @@ public class MainActivity extends Activity {
         LinearLayout head = card();
         head.addView(text("Timetable", 20, MAROON, true));
         button(head, "＋ Add lesson", v -> timetableForm(null));
+        button(head, "🕐 Periods / breaks", v -> generic("periods","Timetable periods","Add period (label, start-end, break?)"));
+        for(Db.Record r:db.records().byType("periods")) head.addView(text("Period: "+r.title+" "+r.body,14,MUTED,false));
         List<Db.TimetableEntry> all = db.timetable().all();
         if (all.isEmpty()) { LinearLayout c = card(); empty(c, "No lessons yet."); }
         String day = "";
@@ -759,7 +801,7 @@ public class MainActivity extends Activity {
             if(!r.date.isEmpty()) c.addView(text(r.date,14,GOLD,true));
             if(!r.body.isEmpty()) c.addView(text(r.body,15,INK,false));
             button(c,"Edit",v->genericForm(type,r));
-            button(c,"Delete",v->confirm("Delete","Delete "+r.title+"?",()->db.records().delete(r)));
+            button(c,"Delete",v->confirm("Delete","Delete "+r.title+"?",()->{r.deleted=1;stampRecord(r);db.records().update(r);}));
             button(c,"↗ Share",v->shareText(r.title+"\n"+r.date+"\n"+r.body,title));
         }
     }
@@ -772,7 +814,7 @@ public class MainActivity extends Activity {
         formDialog(existing==null?"Add":"Edit",f,()->{
             if(title.getText().toString().trim().isEmpty()){toast("Title required");return;}
             r.title=title.getText().toString().trim(); r.date=date.getText().toString().trim();
-            r.body=body.getText().toString().trim(); r.addedAt=System.currentTimeMillis();
+            r.body=body.getText().toString().trim(); r.addedAt=System.currentTimeMillis(); stampRecord(r);
             if(existing==null) db.records().insert(r); else db.records().update(r);
             toast("Saved");
         });
@@ -817,7 +859,7 @@ public class MainActivity extends Activity {
         for(Db.Record r:db.records().byType("calendar")){
             LinearLayout c=card(); c.addView(text(r.title,18,INK,true));
             c.addView(text(join(" · ",r.date,r.body),14,MUTED,false));
-            button(c,"Delete",v->confirm("Delete","Delete "+r.title+"?",()->db.records().delete(r)));
+            button(c,"Delete",v->confirm("Delete","Delete "+r.title+"?",()->{r.deleted=1;stampRecord(r);db.records().update(r);}));
         }
     }
     private void media(){
@@ -830,6 +872,150 @@ public class MainActivity extends Activity {
         {"📺 NTV Kenya Live search","https://www.youtube.com/results?search_query=NTV+Kenya+live"},
         {"📺 KBC Live search","https://www.youtube.com/results?search_query=KBC+live"}};
         for(String[] l:links) button(head,l[0],v->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(l[1]))));
+    }
+
+
+
+    // ---------- v6 website features ----------
+    private String reportCode(Db.Learner l){
+        String base=(l.admissionNo==null||l.admissionNo.isEmpty()?String.valueOf(Math.abs((l.name+l.grade).hashCode()%100000)):l.admissionNo);
+        return "MJS-"+base.replaceAll("[^A-Za-z0-9]","").toUpperCase(Locale.US);
+    }
+    private void bulkLearners(){
+        LinearLayout f=form();
+        EditText paste=field(f,"One per line: Name, Admission, Grade 7, NORTH, Female",""); paste.setMinLines(6);
+        formDialog("Paste / bulk add learners",f,()->{int n=0;
+            for(String line:paste.getText().toString().split("\n")){ if(line.trim().isEmpty())continue;
+                String[] a=line.split(","); Db.Learner l=new Db.Learner(); l.name=a[0].trim();
+                if(a.length>1)l.admissionNo=a[1].trim(); if(a.length>2)l.grade=a[2].trim();
+                if(a.length>3)l.stream=a[3].trim().toUpperCase(Locale.US); if(a.length>4)l.gender=a[4].trim();
+                l.status="active"; l.reportCode=reportCode(l); stampLearner(l); db.learners().insert(l); n++; }
+            toast(n+" learners added"); show("Learners");});
+    }
+    private int[] attendanceFor(Db.Learner l){int present=0,total=0;
+        for(Db.Record r:db.records().byType("attendance")) if(r.title.equals(l.name)){total++; if(r.body.toLowerCase(Locale.US).startsWith("present"))present++;}
+        return new int[]{present,total};}
+    private void attendance(){
+        LinearLayout head=card(); head.addView(text("Attendance",22,MAROON,true));
+        head.addView(text("Mark present/absent/late per learner per date. Shown as fraction on report cards, no percentage.",14,MUTED,false));
+        String today=new SimpleDateFormat("yyyy-MM-dd",Locale.US).format(new Date());
+        EditText date=field(head,"Date",today);
+        filterCard(true);
+        for(Db.Learner l:filteredLearners()){ LinearLayout c=card(); c.addView(text(l.name,17,INK,true));
+            int[] a=attendanceFor(l); c.addView(text(l.grade+" "+l.stream+" · "+a[0]+"/"+a[1],14,MUTED,false));
+            for(String st:new String[]{"Present","Absent","Late"}) button(c,st,v->{
+                Db.Record r=new Db.Record(); r.type="attendance"; r.title=l.name; r.body=st; r.date=date.getText().toString().trim();
+                r.addedAt=System.currentTimeMillis(); stampRecord(r); db.records().insert(r); toast(l.name+" "+st); show("Attendance");});
+        }
+        if(db.learners().count()==0){LinearLayout c=card();empty(c,"Add learners first.");}
+    }
+    private void wishes(){
+        LinearLayout head=card(); head.addView(text("Holiday Wishes",22,MAROON,true));
+        head.addView(text("Templates for Christmas, New Year, Easter, Eid, Madaraka, Mashujaa, Jamhuri and custom days. Share via WhatsApp/SMS here; automatic email sending needs internet + mail service (not in independent app).",14,MUTED,false));
+        String[][] w={{"Merry Christmas","Merry Christmas from "+schoolName()+"! Wishing you peace, joy and rest. Hard Work Pays."},
+        {"Happy New Year","Happy New Year from "+schoolName()+"! A brighter school day starts here."},
+        {"Eid Mubarak","Eid Mubarak from "+schoolName()+"! Wishing you blessings and peace."},
+        {"Happy Easter","Happy Easter from "+schoolName()+"!"},
+        {"Madaraka Day","Happy Madaraka Day from "+schoolName()+"!"},
+        {"Mashujaa Day","Happy Mashujaa Day — celebrating our heroes, from "+schoolName()+"."},
+        {"Jamhuri Day","Happy Jamhuri Day from "+schoolName()+"!"}};
+        for(String[] x:w){LinearLayout c=card();c.addView(text(x[0],17,INK,true));c.addView(text(x[1],15,MUTED,false));
+            button(c,"↗ Share wish",v->shareText(x[1],x[0]));}
+        generic("wishes","Custom wishes","Add custom wish / occasion");
+    }
+    private void parentContacts(){
+        LinearLayout head=card(); head.addView(text("Parent Contacts",22,MAROON,true));
+        button(head,"↗ Share parent contacts (CSV text)",v->{StringBuilder sb=new StringBuilder("Learner,Grade,Stream,Guardian,Phone\n");
+            for(Db.Learner l:db.learners().all()) sb.append(l.name).append(",").append(l.grade).append(",").append(l.stream).append(",").append(l.guardian).append(",").append(l.phone).append("\n");
+            shareText(sb.toString(),"Parent contacts");});
+        filterCard(true);
+        for(Db.Learner l:filteredLearners()){LinearLayout c=card();c.addView(text(l.name,17,INK,true));
+            c.addView(text(join(" · ",l.grade,l.stream,l.guardian,l.phone),14,MUTED,false));
+            if(!l.phone.isEmpty()) button(c,"📞 Call guardian",v->startActivity(new Intent(Intent.ACTION_DIAL,Uri.parse("tel:"+l.phone))));}
+    }
+
+    // ---------- Teacher Login (website-style first screen) ----------
+    private boolean signUpMode = false;
+    private void login() {
+        LinearLayout hero = card();
+        assetImage(hero, "welcome");
+        hero.addView(text("M U K U Y U   J U N I O R   S C H O O L   P O R T A L", 15, GOLD, true));
+        hero.addView(text("A brighter school day starts here", 26, MAROON, true));
+        hero.addView(text("Exam portal for Grade 7, Grade 8 and Grade 9\n"
+                + "Marks, streams, merit lists and report cards stay in one office.\n"
+                + "Motto · Hard Work Pays", 15, MUTED, false));
+
+        LinearLayout c = card();
+        if (!SyncManager.configured()) {
+            c.addView(text("Sign in", 22, MAROON, true));
+            c.addView(text("Login is not configured in this build. Update the app to the "
+                    + "latest version, or continue offline below — all records stay on this phone.", 15, MUTED, false));
+            button(c, "Continue offline → Overview", v -> show("Overview"));
+            return;
+        }
+        if (SyncManager.signedIn(this)) {
+            c.addView(text("Welcome back", 22, MAROON, true));
+            String code = SyncManager.schoolCode(this);
+            c.addView(text("Signed in: " + SyncManager.email(this)
+                    + (code.isEmpty() ? "\nNo school yet — create one (admin) or join with an invite code below."
+                    : "\nSchool invite code: " + code + " (" + SyncManager.role(this) + ")"
+                    + "\nShare the code with teachers; records sync between phones."), 15, INK, false));
+            TextView status = text("", 15, MAROON, true); c.addView(status);
+            SyncManager.Callback cb = (ok, msg) -> runOnUiThread(() -> {
+                status.setText(msg); toast(msg); if (ok) show("Teacher Login"); });
+            if (code.isEmpty()) {
+                c.addView(text("School name (admin creating the school)", 13, MUTED, true));
+                EditText school = field(c, "School name", schoolName());
+                button(c, "Create school (admin, get invite code)",
+                        v -> SyncManager.createSchool(this, school.getText().toString(), cb));
+                c.addView(text("OR join an existing school", 13, MUTED, true));
+                EditText invite = field(c, "School invite code (8 characters)", "");
+                button(c, "Join school with invite code",
+                        v -> SyncManager.joinSchool(this, invite.getText().toString(), cb));
+            } else {
+                button(c, "🔄 Sync now", v -> SyncManager.syncNow(this, cb));
+                button(c, "Go to Overview", v -> show("Overview"));
+            }
+            button(c, "Sign out", v -> { SyncManager.signOut(this); toast("Signed out"); show("Teacher Login"); });
+            return;
+        }
+        c.addView(text(signUpMode ? "Create teacher account" : "Sign in", 22, MAROON, true));
+        c.addView(text("Secure school office. Use your teacher email and password. "
+                + "New teacher? Create an account, then join with the school invite code from the admin.", 14, MUTED, false));
+        TextView status = text("", 15, MAROON, true); c.addView(status);
+        c.addView(text("Email", 13, MUTED, true));
+        EditText email = field(c, "Teacher email", Db.setting(this, "syncEmail", ""));
+        email.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        c.addView(text("Password", 13, MUTED, true));
+        EditText pass = field(c, "Password (at least 6 characters)", "");
+        pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        final boolean[] shown = {false};
+        button(c, "👁 Show / hide password", v -> {
+            shown[0] = !shown[0];
+            pass.setInputType(InputType.TYPE_CLASS_TEXT | (shown[0]
+                    ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+            pass.setSelection(pass.getText().length());
+        });
+        SyncManager.Callback cb = (ok, msg) -> runOnUiThread(() -> {
+            status.setText(msg); toast(msg);
+            if (ok && SyncManager.signedIn(this)) show("Teacher Login");
+            else if (ok && signUpMode) { signUpMode = false; show("Teacher Login"); }
+        });
+        button(c, signUpMode ? "Create account" : "Sign in", v -> {
+            String em = email.getText().toString(), pw = pass.getText().toString();
+            String err = SyncManager.validateEmail(em);
+            if (err.isEmpty()) err = SyncManager.validatePassword(pw);
+            if (!err.isEmpty()) { status.setText(err); toast(err); return; }
+            status.setText(signUpMode ? "Creating account…" : "Signing in…");
+            if (signUpMode) SyncManager.signUp(this, em, pw, cb);
+            else SyncManager.signIn(this, em, pw, cb);
+        });
+        button(c, signUpMode ? "Already have an account? Sign in" : "New teacher? Create account",
+                v -> { signUpMode = !signUpMode; show("Teacher Login"); });
+        if (!signUpMode) button(c, "Forgot password?",
+                v -> SyncManager.forgotPassword(this, email.getText().toString(), cb));
+        button(c, "Continue offline → Overview", v -> show("Overview"));
     }
 
     // ---------- Settings / backup ----------
@@ -849,39 +1035,64 @@ public class MainActivity extends Activity {
 
         LinearLayout sy = card();
         sy.addView(text("Teacher sync (share with other teachers)", 18, MAROON, true));
-        if (!SyncManager.configured()) {
-            sy.addView(text("Sync backend not configured in this build yet. "
-                    + "App works fully offline/local. Admin: create the free Supabase "
-                    + "project (supabase/schema.sql) and add SUPABASE_URL + "
-                    + "SUPABASE_ANON_KEY build secrets, then push to GitHub — "
-                    + "auto-update delivers sync to all teachers.", 14, MUTED, false));
-        } else {
-            String email0 = Db.setting(this, "syncEmail", "");
-            String code0 = Db.setting(this, "syncSchoolCode", "");
-            String role0 = Db.setting(this, "syncRole", "");
-            sy.addView(text(email0.isEmpty() ? "Not signed in."
-                    : "Signed in: " + email0 + (code0.isEmpty() ? ""
-                    : "\nSchool invite code: " + code0 + " (" + role0 + ")")
-                    + "\nShare the invite code with teachers; they install the app, "
-                    + "sign up, join with the code, and learners/marks/timetable/staff "
-                    + "sync between phones. Works offline; syncs automatically when "
-                    + "internet returns.", 14, MUTED, false));
-            EditText email = field(sy, "Teacher email", email0);
-            EditText pass = field(sy, "Password", "");
-            pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-            EditText code = field(sy, "School invite code (to join)", "");
+        sy.addView(text(!SyncManager.configured()
+                ? "Login not configured in this build. Update the app."
+                : SyncManager.signedIn(this)
+                ? "Signed in: " + SyncManager.email(this)
+                    + (SyncManager.schoolCode(this).isEmpty() ? "\nNo school yet."
+                    : "\nSchool invite code: " + SyncManager.schoolCode(this)
+                    + " (" + SyncManager.role(this) + ")")
+                : "Not signed in. Sign in so learners/marks/timetable/staff sync between teachers.",
+                14, MUTED, false));
+        button(sy, "🔐 Open Teacher Login", v -> show("Teacher Login"));
+        if (SyncManager.loggedIn(this)) {
             SyncManager.Callback cb = (ok, msg) -> runOnUiThread(() -> { toast(msg); show("Settings"); });
-            button(sy, "Create teacher account", v -> SyncManager.signUp(this,
-                    email.getText().toString().trim(), pass.getText().toString(), cb));
-            button(sy, "Sign in", v -> SyncManager.signIn(this,
-                    email.getText().toString().trim(), pass.getText().toString(), cb));
-            button(sy, "Create school (admin, get invite code)", v ->
-                    SyncManager.createSchool(this, schoolName(), cb));
-            button(sy, "Join school with invite code", v ->
-                    SyncManager.joinSchool(this, code.getText().toString(), cb));
             button(sy, "🔄 Sync now", v -> SyncManager.syncNow(this, cb));
-            button(sy, "Sign out of sync", v -> { SyncManager.signOut(this); toast("Signed out"); show("Settings"); });
         }
+
+        LinearLayout prof=card(); prof.addView(text("School profile (website fields)",18,MAROON,true));
+        EditText headT=field(prof,"Head teacher",Db.setting(this,"headTeacher",""));
+        EditText loc=field(prof,"Location",Db.setting(this,"location",""));
+        EditText contact=field(prof,"Contact phone",Db.setting(this,"contact",""));
+        EditText semail=field(prof,"School email",Db.setting(this,"schoolEmail",""));
+        EditText termName=field(prof,"Term name",Db.setting(this,"termName","Term 1"));
+        EditText closing=field(prof,"Closing date",Db.setting(this,"closingDate",""));
+        EditText resumption=field(prof,"Resumption date",Db.setting(this,"resumptionDate",""));
+        EditText reportTitle=field(prof,"Report title",Db.setting(this,"reportTitle","Report Card"));
+        button(prof,"Save school profile",v->{Db.putSetting(this,"headTeacher",headT.getText().toString().trim());
+            Db.putSetting(this,"location",loc.getText().toString().trim());Db.putSetting(this,"contact",contact.getText().toString().trim());
+            Db.putSetting(this,"schoolEmail",semail.getText().toString().trim());Db.putSetting(this,"termName",termName.getText().toString().trim());
+            Db.putSetting(this,"closingDate",closing.getText().toString().trim());Db.putSetting(this,"resumptionDate",resumption.getText().toString().trim());
+            Db.putSetting(this,"reportTitle",reportTitle.getText().toString().trim());toast("Profile saved");});
+        LinearLayout gb=card(); gb.addView(text("Grading bands (website)",18,MAROON,true));
+        gb.addView(text("EE1 ≥90 · EE2 ≥75 · ME1 ≥58 · ME2 ≥41 · AE1 ≥31 · AE2 ≥21 · BE1 ≥11 · BE2 below 11. Missing marks excluded.",14,MUTED,false));
+        for(String g:new String[]{"EE1","EE2","ME1","ME2","AE1","AE2","BE1","BE2"}){
+            EditText r=field(gb,g+" remark",Db.setting(this,"remark_"+g,""));
+            button(gb,"Save "+g+" remark",v->{Db.putSetting(this,"remark_"+g,r.getText().toString().trim());toast("Saved");});}
+        LinearLayout structure=card(); structure.addView(text("Grades / streams / subjects / exams",18,MAROON,true));
+        structure.addView(text("Grades: Grade 7, 8, 9\nStreams: NORTH, SOUTH\nExams: CAT 1, CAT 2\nSubjects: "+join(", ",SUBJECTS),14,INK,false));
+        button(structure,"Manage subjects (records)",v->generic("subjects","Subjects","Add subject"));
+        button(structure,"Manage grades/streams/exams",v->generic("structure","Grades, streams, exams","Add grade/stream/exam"));
+        LinearLayout usage=card(); usage.addView(text("Database usage (this phone)",18,MAROON,true));
+        java.io.File dbf=getDatabasePath("mukuyu-independent.db");
+        usage.addView(text("Database file: "+(dbf.exists()?String.format(Locale.US,"%.2f MB",dbf.length()/1048576.0):"—")
+            +"\nLearners "+db.learners().count()+" · Staff "+db.staff().count()+" · Marks "+db.marks().count()
+            +" · Timetable "+db.timetable().all().size()+" · Records "+db.records().count()
+            +" · Documents "+db.documents().all().size(),14,INK,false));
+        button(usage,"Cleanup: remove deleted-record tombstones older than 90 days",v->toast("Cleanup preview only in v6 — tombstones kept for sync safety"));
+        LinearLayout hide=card(); hide.addView(text("Show / hide sections",18,MAROON,true));
+        hide.addView(text("All sections open by default. Hide selected ones; Settings always stays.",14,MUTED,false));
+        button(hide,"Unlock / show all",v->{for(String m:MODULES)Db.putSetting(this,"hide_"+m,"0");toast("All sections shown");show("Settings");});
+        button(hide,"Hide all except Settings/Overview",v->{for(String m:MODULES)Db.putSetting(this,"hide_"+m,(m.equals("Settings")||m.equals("Overview"))?"0":"1");toast("Sections hidden");show("Settings");});
+        for(String m:MODULES){ if(m.equals("Settings"))continue;
+            boolean hidden="1".equals(Db.setting(this,"hide_"+m,"0"));
+            button(hide,(hidden?"Show ":"Hide ")+m,v->{Db.putSetting(this,"hide_"+m,hidden?"0":"1");show("Settings");}); }
+        LinearLayout roles=card(); roles.addView(text("Roles & permissions",18,MAROON,true));
+        roles.addView(text("Sync role: "+(SyncManager.signedIn(this)?SyncManager.role(this):"offline / not signed in")
+            +"\nAdmin creates school + invite code; teachers join. Staff permissions are set per staff member (Staff tab).",14,MUTED,false));
+        boolean blockDl="1".equals(Db.setting(this,"blockReportDownload","0"));
+        button(roles,(blockDl?"Allow":"Block")+" report-card download/share for non-admin",v->{
+            Db.putSetting(this,"blockReportDownload",blockDl?"0":"1");toast("Saved");show("Settings");});
         LinearLayout b = card();
         b.addView(text("Backup", 18, MAROON, true));
         b.addView(text("Export all learners, staff, marks, timetable and settings as one JSON file. "
@@ -920,7 +1131,7 @@ public class MainActivity extends Activity {
         for (Db.Learner l : db.learners().all()) learners.put(new JSONObject()
                 .put("id", l.id).put("name", l.name).put("admissionNo", l.admissionNo)
                 .put("grade", l.grade).put("stream", l.stream)
-                .put("guardian", l.guardian).put("phone", l.phone));
+                .put("guardian", l.guardian).put("phone", l.phone).put("gender",l.gender).put("status",l.status).put("cohort",l.cohort).put("reportCode",l.reportCode));
         root.put("learners", learners);
         JSONArray staff = new JSONArray();
         for (Db.Staff s : db.staff().all()) staff.put(new JSONObject()
@@ -939,6 +1150,9 @@ public class MainActivity extends Activity {
         JSONObject settings = new JSONObject();
         for (Db.Setting s : db.settings().all())
             if (!s.key.equals("lastUpdateCheck") && !s.key.startsWith("sync")) settings.put(s.key, s.value);
+        JSONArray recs=new JSONArray();
+        for(Db.Record r:db.records().allSync()) if(r.deleted==0) recs.put(new JSONObject().put("type",r.type).put("title",r.title).put("body",r.body).put("date",r.date).put("addedAt",r.addedAt));
+        root.put("records",recs);
         root.put("settings", settings);
         return root.toString(2);
     }
@@ -961,7 +1175,7 @@ public class MainActivity extends Activity {
                 Db.Learner l = new Db.Learner();
                 l.name = o.optString("name"); l.admissionNo = o.optString("admissionNo");
                 l.grade = o.optString("grade"); l.stream = o.optString("stream");
-                l.guardian = o.optString("guardian"); l.phone = o.optString("phone");
+                l.guardian = o.optString("guardian"); l.phone = o.optString("phone"); l.gender=o.optString("gender"); l.status=o.optString("status","active"); l.cohort=o.optString("cohort"); l.reportCode=o.optString("reportCode");
                 for(Db.Learner old:db.learners().all())
                     if((!l.admissionNo.isEmpty()&&l.admissionNo.equalsIgnoreCase(old.admissionNo))
                     ||(l.name.equalsIgnoreCase(old.name)&&l.grade.equalsIgnoreCase(old.grade)&&l.stream.equalsIgnoreCase(old.stream))){l.id=old.id;l.uuid=old.uuid;break;}
@@ -997,6 +1211,11 @@ public class MainActivity extends Activity {
                 t.teacher = o.optString("teacher");
                 stampTimetable(t); db.timetable().insert(t);
             }
+            JSONArray recs=root.optJSONArray("records");
+            if(recs!=null) for(int i=0;i<recs.length();i++){JSONObject o=recs.getJSONObject(i);
+                Db.Record r=new Db.Record(); r.type=o.optString("type"); r.title=o.optString("title");
+                r.body=o.optString("body"); r.date=o.optString("date"); r.addedAt=o.optLong("addedAt",System.currentTimeMillis());
+                stampRecord(r); db.records().insert(r);}
             JSONObject settings = root.optJSONObject("settings");
             if (settings != null) {
                 java.util.Iterator<String> keys = settings.keys();
