@@ -36,13 +36,10 @@ jobs:
             echo "::warning::ANDROID_KEYSTORE_BASE64 secret not set — APK will be debug-signed. First install works, but a later differently-signed APK cannot update it keeping data. Add the keystore secrets (see README)."
           fi
 
-      - name: Make gradlew executable
-        run: chmod +x gradlew && ls -la && java -version
-
       - name: Unit tests + build release APK
         env:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
-          ANDROID_VERSION_NAME: 1.0.${{ github.run_number }}
+          ANDROID_VERSION_NAME: 4.0.${{ github.run_number }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -55,10 +52,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/release/app-release.apk Mukuyu-Independent.apk
-          gh release create "v1.0.${{ github.run_number }}" Mukuyu-Independent.apk \
-            --title "Mukuyu Independent v1.0.${{ github.run_number }}" \
+          gh release create "v4.0.${{ github.run_number }}" Mukuyu-Independent.apk \
+            --title "Mukuyu Independent v4.0.${{ github.run_number }}" \
             --notes "Independent offline school app (not linked to the website). Install over the previous version to keep all data." \
-          || gh release upload "v1.0.${{ github.run_number }}" Mukuyu-Independent.apk --clobber
+          || gh release upload "v4.0.${{ github.run_number }}" Mukuyu-Independent.apk --clobber
 
       - uses: actions/upload-artifact@v4
         with:
