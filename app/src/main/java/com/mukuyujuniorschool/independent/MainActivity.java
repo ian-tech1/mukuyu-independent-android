@@ -54,8 +54,10 @@ import java.util.Map;
 public class MainActivity extends Activity {
     private static final int MAROON = 0xFF6B1220, GOLD = 0xFFC9A227, INK = 0xFF241A12,
             MUTED = 0xFF6E5F52, CARD = 0xFFFFFFFF, LINE = 0xFFE8DCC8;
-    private static final String[] MODULES = {"Dashboard", "Learners", "Marks", "Analysis",
-            "Report Cards", "Timetable", "Staff", "Documents", "Settings"};
+    private static final String[] MODULES = {"Overview", "Textbooks", "Learners", "Enter marks",
+            "Timetable", "School Services", "Documents", "Parents Feedback", "Notifications",
+            "Newsletters", "Analysis", "Report cards", "Mark lists", "Students progress",
+            "Staff", "Mail log", "Settings", "Calendar", "Music / Videos / TV"};
     private static final String[] SUBJECTS = {"English", "Kiswahili", "Mathematics",
             "Integrated Science", "Social Studies", "Religious Education", "Agriculture",
             "Pre-Technical Studies", "Creative Arts", "Other"};
@@ -64,7 +66,7 @@ public class MainActivity extends Activity {
 
     private Db.AppDb db;
     private LinearLayout content, nav;
-    private String module = "Dashboard";
+    private String module = "Overview";
     private final List<Button> navButtons = new ArrayList<>();
 
     private static final int REQ_IMPORT_DOC = 41, REQ_EXPORT_BACKUP = 42, REQ_IMPORT_BACKUP = 43;
@@ -77,12 +79,15 @@ public class MainActivity extends Activity {
         nav = findViewById(R.id.nav);
         for (String m : MODULES) {
             Button b = new Button(this);
-            b.setText(m); b.setAllCaps(false); b.setTextSize(14);
-            b.setOnClickListener(v -> show(m));
+            b.setText(m); b.setAllCaps(false); b.setTextSize(16); b.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);
+            b.setPadding(dp(14),dp(10),dp(14),dp(10));
+            b.setOnClickListener(v -> { findViewById(R.id.drawerWrap).setVisibility(View.GONE); show(m); });
             nav.addView(b); navButtons.add(b);
         }
+        findViewById(R.id.menuBtn).setOnClickListener(v -> findViewById(R.id.drawerWrap).setVisibility(View.VISIBLE));
+        findViewById(R.id.drawerScrim).setOnClickListener(v -> findViewById(R.id.drawerWrap).setVisibility(View.GONE));
         refreshHeader();
-        show("Dashboard");
+        show("Overview");
         UpdateChecker.check(this, false);
         SyncManager.autoSyncOnReconnect(this);
     }
@@ -111,16 +116,27 @@ public class MainActivity extends Activity {
             b.setBackgroundColor(sel ? GOLD : Color.TRANSPARENT);
             b.setTextColor(sel ? INK : Color.WHITE);
         }
+        ((TextView) findViewById(R.id.moduleTitle)).setText(m);
         content.removeAllViews();
         switch (m) {
             case "Learners": learners(); break;
-            case "Marks": marks(); break;
+            case "Enter marks": marks(); break;
             case "Analysis": analysis(); break;
-            case "Report Cards": reports(); break;
+            case "Report cards": reports(); break;
+            case "Mark lists": markLists(); break;
+            case "Students progress": progress(); break;
             case "Timetable": timetable(); break;
             case "Staff": staff(); break;
             case "Documents": documents(); break;
             case "Settings": settings(); break;
+            case "Calendar": calendar(); break;
+            case "Music / Videos / TV": media(); break;
+            case "Textbooks": generic("textbooks","Textbooks","Add textbook / issue record"); break;
+            case "School Services": generic("services","School Services","Add service record"); break;
+            case "Parents Feedback": generic("feedback","Parents Feedback","Add feedback"); break;
+            case "Notifications": generic("notifications","Notifications","Add notification"); break;
+            case "Newsletters": generic("newsletters","Newsletters","Add newsletter"); break;
+            case "Mail log": generic("maillog","Mail log","Add mail log entry"); break;
             default: dashboard();
         }
     }
@@ -137,7 +153,9 @@ public class MainActivity extends Activity {
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackgroundColor(CARD); c.setPadding(dp(14), dp(10), dp(14), dp(10));
+        android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+        bg.setColor(CARD); bg.setCornerRadius(dp(14)); bg.setStroke(dp(1),LINE); c.setBackground(bg);
+        c.setPadding(dp(16), dp(14), dp(16), dp(14)); c.setElevation(dp(2));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, 0, 0, dp(10)); c.setLayoutParams(lp);
         content.addView(c);
@@ -188,10 +206,10 @@ public class MainActivity extends Activity {
     // ---------- Dashboard ----------
     private void dashboard() {
         LinearLayout c = card();
-        c.addView(text("Welcome", 22, MAROON, true));
+        c.addView(text("A brighter school day starts here", 26, MAROON, true));
+        c.addView(text("Exam portal for Grade 7, Grade 8 and Grade 9", 16, GOLD, true));
         c.addView(text(schoolName() + (motto().isEmpty() ? "" : "\n" + motto()), 15, MUTED, false));
-        c.addView(text("Independent app — not linked to the website. "
-                + "Everything below is saved only on this phone and works offline.", 14, MUTED, false));
+        c.addView(text("Marks, streams, merit lists and report cards stay in one office.\nMotto · Hard Work Pays\nIndependent app — not linked to the website database. Works offline; teacher sync when internet returns.", 14, MUTED, false));
         LinearLayout counts = card();
         counts.addView(text("At a glance", 18, MAROON, true));
         counts.addView(text("👩‍🎓 Learners: " + db.learners().count(), 17, INK, false));
@@ -202,8 +220,8 @@ public class MainActivity extends Activity {
         LinearLayout quick = card();
         quick.addView(text("Quick actions", 18, MAROON, true));
         button(quick, "＋ Add learner", v -> learnerForm(null));
-        button(quick, "✏️ Enter marks", v -> show("Marks"));
-        button(quick, "📄 Report cards", v -> show("Report Cards"));
+        button(quick, "✏️ Enter marks", v -> show("Enter marks"));
+        button(quick, "📄 Report cards", v -> show("Report cards"));
         button(quick, "⬇️ Check for app update", v -> UpdateChecker.check(this, true));
         if (db.learners().count() == 0) {
             LinearLayout start = card();
@@ -643,6 +661,91 @@ public class MainActivity extends Activity {
         } catch (Exception e) { toast("Import failed: " + e.getMessage()); }
     }
 
+
+    // ---------- Website-parity extra modules (local records) ----------
+    private void generic(String type, String title, String addLabel) {
+        LinearLayout head = card();
+        head.addView(text(title, 22, MAROON, true));
+        head.addView(text("Saved on this phone (independent app).", 14, MUTED, false));
+        button(head, "＋ " + addLabel, v -> genericForm(type, null));
+        List<Db.Record> all = db.records().byType(type);
+        if (all.isEmpty()) { LinearLayout c=card(); empty(c,"Nothing here yet. Tap add to create the first record."); }
+        for (Db.Record r : all) {
+            LinearLayout c=card();
+            c.addView(text(r.title,18,INK,true));
+            if(!r.date.isEmpty()) c.addView(text(r.date,14,GOLD,true));
+            if(!r.body.isEmpty()) c.addView(text(r.body,15,INK,false));
+            button(c,"Edit",v->genericForm(type,r));
+            button(c,"Delete",v->confirm("Delete","Delete "+r.title+"?",()->db.records().delete(r)));
+            button(c,"↗ Share",v->shareText(r.title+"\n"+r.date+"\n"+r.body,title));
+        }
+    }
+    private void genericForm(String type, Db.Record existing){
+        Db.Record r=existing==null?new Db.Record():existing; r.type=type;
+        LinearLayout f=form();
+        EditText title=field(f,"Title *",r.title);
+        EditText date=field(f,"Date (e.g. 2026-01-05)",r.date);
+        EditText body=field(f,"Details",r.body); body.setMinLines(3);
+        formDialog(existing==null?"Add":"Edit",f,()->{
+            if(title.getText().toString().trim().isEmpty()){toast("Title required");return;}
+            r.title=title.getText().toString().trim(); r.date=date.getText().toString().trim();
+            r.body=body.getText().toString().trim(); r.addedAt=System.currentTimeMillis();
+            if(existing==null) db.records().insert(r); else db.records().update(r);
+            toast("Saved");
+        });
+    }
+    private void markLists(){
+        LinearLayout head=card(); head.addView(text("Mark lists",22,MAROON,true));
+        head.addView(text("All recorded marks, by subject. Missing marks excluded, never zero.",14,MUTED,false));
+        Map<Long,String> names=learnerNames();
+        if(db.marks().all().isEmpty()){LinearLayout c=card();empty(c,"No marks yet.");return;}
+        String subj="";
+        for(Db.Mark m:db.marks().all()){
+            if(!m.subject.equals(subj)){subj=m.subject;LinearLayout h=card();h.addView(text(subj,18,MAROON,true));}
+            LinearLayout c=card();
+            c.addView(text(nameOf(names,m.learnerId)+" — "+Calc.fmt(m.score)+"% · "+Calc.grade(m.score),16,INK,false));
+            c.addView(text(m.term+" "+m.year,13,MUTED,false));
+        }
+        button(head,"↗ Share mark list",v->{
+            StringBuilder sb=new StringBuilder(schoolName()+" MARK LIST\n");
+            for(Db.Mark m:db.marks().all()) sb.append(m.subject).append(": ").append(nameOf(names,m.learnerId)).append(" ").append(Calc.fmt(m.score)).append("% ").append(Calc.grade(m.score)).append("\n");
+            shareText(sb.toString(),"Mark list");
+        });
+    }
+    private void progress(){
+        LinearLayout head=card(); head.addView(text("Students progress",22,MAROON,true));
+        for(Db.Learner l:db.learners().all()){
+            List<Db.Mark> ms=db.marks().forLearner(l.id); List<Double> sc=new ArrayList<>();
+            for(Db.Mark m:ms) sc.add(m.score);
+            LinearLayout c=card(); c.addView(text(l.name,18,INK,true));
+            c.addView(text(join(" · ",l.grade,l.stream),14,MUTED,false));
+            c.addView(text(ms.isEmpty()?"No marks yet":"Mean "+Calc.fmt(Calc.mean(sc))+" · "+Calc.grade(Calc.mean(sc))+" · "+ms.size()+" subjects",16,INK,false));
+            button(c,"View report card",v->viewReport(l));
+        }
+        if(db.learners().count()==0){LinearLayout c=card();empty(c,"Add learners first.");}
+    }
+    private void calendar(){
+        LinearLayout head=card(); head.addView(text("Calendar",22,MAROON,true));
+        head.addView(text("Kenya term dates 2027 (junior): Term 1 4 Jan–9 Apr · Term 2 3 May–30 Jul · Term 3 30 Aug–5 Nov. Confirm against Ministry revisions.",15,INK,false));
+        button(head,"＋ Add school event",v->genericForm("calendar",null));
+        for(Db.Record r:db.records().byType("calendar")){
+            LinearLayout c=card(); c.addView(text(r.title,18,INK,true));
+            c.addView(text(join(" · ",r.date,r.body),14,MUTED,false));
+            button(c,"Delete",v->confirm("Delete","Delete "+r.title+"?",()->db.records().delete(r)));
+        }
+    }
+    private void media(){
+        LinearLayout head=card(); head.addView(text("Music / Videos / TV",22,MAROON,true));
+        head.addView(text("Internet required for streaming. Opens in browser/YouTube; nothing streams offline.",14,MUTED,false));
+        String[][] links={{"🎵 Gospel music (YouTube search)","https://www.youtube.com/results?search_query=kenya+gospel+music"},
+        {"🎤 Worship & Praise","https://www.youtube.com/results?search_query=worship+and+praise+kenya"},
+        {"📺 Al Jazeera Live","https://www.youtube.com/@aljazeeraenglish/live"},
+        {"📺 KTN Live search","https://www.youtube.com/results?search_query=KTN+live"},
+        {"📺 NTV Kenya Live search","https://www.youtube.com/results?search_query=NTV+Kenya+live"},
+        {"📺 KBC Live search","https://www.youtube.com/results?search_query=KBC+live"}};
+        for(String[] l:links) button(head,l[0],v->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(l[1]))));
+    }
+
     // ---------- Settings / backup ----------
     private void settings() {
         LinearLayout c = card();
@@ -813,7 +916,7 @@ public class MainActivity extends Activity {
             }
             refreshHeader();
             toast("Backup imported");
-            show("Dashboard");
+            show("Overview");
         } catch (Exception e) { toast("Import failed: " + e.getMessage()); }
     }
 

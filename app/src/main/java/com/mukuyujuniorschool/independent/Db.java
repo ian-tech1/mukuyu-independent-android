@@ -79,6 +79,16 @@ public final class Db {
         public long addedAt;
     }
 
+    @Entity(tableName = "records")
+    public static class Record {
+        @PrimaryKey(autoGenerate = true) public long id;
+        public String type = ""; public String title = ""; public String body = "";
+        public String date = ""; public long addedAt;
+    }
+    @Dao public interface RecordDao {
+        @Query("SELECT * FROM records WHERE type=:type ORDER BY addedAt DESC") List<Record> byType(String type);
+        @Insert long insert(Record r); @Update void update(Record r); @Delete void delete(Record r);
+    }
     @Entity(tableName = "settings")
     public static class Setting {
         @PrimaryKey @androidx.annotation.NonNull public String key = "";
@@ -137,7 +147,7 @@ public final class Db {
     }
 
     @Database(entities = {Learner.class, Staff.class, Mark.class, TimetableEntry.class,
-            DocumentMeta.class, Setting.class}, version = 2, exportSchema = false)
+            DocumentMeta.class, Setting.class, Record.class}, version = 3, exportSchema = false)
     public abstract static class AppDb extends RoomDatabase {
         public abstract LearnerDao learners();
         public abstract StaffDao staff();
@@ -145,6 +155,7 @@ public final class Db {
         public abstract TimetableDao timetable();
         public abstract DocumentDao documents();
         public abstract SettingDao settings();
+        public abstract RecordDao records();
     }
 
 
@@ -160,6 +171,11 @@ public final class Db {
         }
     };
 
+    static final Migration MIGRATION_2_3 = new Migration(2, 3) {
+        @Override public void migrate(SupportSQLiteDatabase db) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS records (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, type TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, date TEXT NOT NULL, addedAt INTEGER NOT NULL)");
+        }
+    };
     private static AppDb instance;
     public static synchronized AppDb get(Context ctx) {
         if (instance == null) {
@@ -168,7 +184,7 @@ public final class Db {
                     // Small on-device data set; main-thread queries keep v1 simple
                     // and instant. Revisit if records grow into the thousands.
                     .allowMainThreadQueries()
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build();
         }
         return instance;

@@ -81,3 +81,12 @@ Roles: school creator = admin, joiners = teacher (RLS: members only).
 Without steps 1–5 the app still works fully offline/local; sync section
 in Settings explains it is not configured. Verify with two teacher
 accounts/phones before relying on it with real records.
+
+## v2 website-parity UI (2026-12-28)
+Drawer in website order: Overview, Textbooks, Learners, Enter marks, Timetable,
+School Services, Documents, Parents Feedback, Notifications, Newsletters,
+Analysis, Report cards, Mark lists, Students progress, Staff, Mail log,
+Settings, Calendar, Music/Videos/TV (internet-required streaming links).
+Maroon/gold branding, Hard Work Pays, Grade 7-9 hero. Generic local records
+for textbooks/services/feedback/notifications/newsletters/mail log/calendar.
+Still independent: local DB + own Supabase teacher sync, not website DB.
