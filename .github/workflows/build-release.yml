@@ -65,10 +65,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/release/app-release.apk Mukuyu-Independent.apk
-          gh release create "v6.0.${{ github.run_number }}" Mukuyu-Independent.apk \
-            --title "Mukuyu Independent v6.0.${{ github.run_number }}" \
+          gh release create "v7.0.${{ github.run_number }}" Mukuyu-Independent.apk \
+            --title "Mukuyu Independent v7.0.${{ github.run_number }}" \
             --notes "Independent offline school app (not linked to the website). Install over the previous version to keep all data." \
-          || gh release upload "v6.0.${{ github.run_number }}" Mukuyu-Independent.apk --clobber
+          || gh release upload "v7.0.${{ github.run_number }}" Mukuyu-Independent.apk --clobber
 
       - uses: actions/upload-artifact@v4
         with:
