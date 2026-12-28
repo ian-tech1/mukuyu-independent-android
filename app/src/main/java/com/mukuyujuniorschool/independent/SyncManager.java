@@ -409,12 +409,12 @@ public final class SyncManager {
             }
             default: {
                 if(!type.startsWith("record:")) return false;
-                Db.Record r=db.records().byUuid(uuid);
-                if(r!=null && !remoteWins(r.updatedAt,r.deviceId,upd,dev)) return false;
-                if(r==null) r=new Db.Record();
-                r.uuid=uuid;r.updatedAt=upd;r.deleted=del;r.deviceId=dev;
-                r.type=p.optString("type",type.substring(7));r.title=p.optString("title");r.body=p.optString("body");r.date=p.optString("date");r.addedAt=p.optLong("addedAt",upd);
-                if(r.id==0)db.records().insert(r);else db.records().update(r);
+                Db.Record rec=db.records().byUuid(uuid);
+                if(rec!=null && !remoteWins(rec.updatedAt,rec.deviceId,upd,dev)) return false;
+                if(rec==null) rec=new Db.Record();
+                rec.uuid=uuid;rec.updatedAt=upd;rec.deleted=del;rec.deviceId=dev;
+                rec.type=p.optString("type",type.substring(7));rec.title=p.optString("title");rec.body=p.optString("body");rec.date=p.optString("date");rec.addedAt=p.optLong("addedAt",upd);
+                if(rec.id==0)db.records().insert(rec);else db.records().update(rec);
                 return true;
             }
         }
