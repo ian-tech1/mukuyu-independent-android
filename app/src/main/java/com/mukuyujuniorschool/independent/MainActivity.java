@@ -1,0 +1,851 @@
+package com.mukuyujuniorschool.independent;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.graphics.pdf.PdfDocument;
+import android.net.Uri;
+import android.os.Bundle;
+import android.print.PrintAttributes;
+import android.print.PrintManager;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.Spinner;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.core.content.FileProvider;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Mukuyu Independent — school-related but fully independent.
+ * NOT linked to the Mukuyu website/database. All data is in a local Room
+ * database on this phone and works offline. Internet is used only to check
+ * GitHub Releases for app updates.
+ */
+public class MainActivity extends Activity {
+    private static final int MAROON = 0xFF6B1220, GOLD = 0xFFC9A227, INK = 0xFF241A12,
+            MUTED = 0xFF6E5F52, CARD = 0xFFFFFFFF, LINE = 0xFFE8DCC8;
+    private static final String[] MODULES = {"Dashboard", "Learners", "Marks", "Analysis",
+            "Report Cards", "Timetable", "Staff", "Documents", "Settings"};
+    private static final String[] SUBJECTS = {"English", "Kiswahili", "Mathematics",
+            "Integrated Science", "Social Studies", "Religious Education", "Agriculture",
+            "Pre-Technical Studies", "Creative Arts", "Other"};
+    private static final String[] TERMS = {"Term 1", "Term 2", "Term 3"};
+    private static final String[] DAYS = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday"};
+
+    private Db.AppDb db;
+    private LinearLayout content, nav;
+    private String module = "Dashboard";
+    private final List<Button> navButtons = new ArrayList<>();
+
+    private static final int REQ_IMPORT_DOC = 41, REQ_EXPORT_BACKUP = 42, REQ_IMPORT_BACKUP = 43;
+
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        db = Db.get(this);
+        setContentView(R.layout.activity_main);
+        content = findViewById(R.id.content);
+        nav = findViewById(R.id.nav);
+        for (String m : MODULES) {
+            Button b = new Button(this);
+            b.setText(m); b.setAllCaps(false); b.setTextSize(14);
+            b.setOnClickListener(v -> show(m));
+            nav.addView(b); navButtons.add(b);
+        }
+        refreshHeader();
+        show("Dashboard");
+        UpdateChecker.check(this, false);
+        SyncManager.autoSyncOnReconnect(this);
+    }
+
+
+    // Stamp sync metadata (uuid/updatedAt/device) before every save; soft-delete
+    // so deletions sync to other teachers instead of resurrecting.
+    private void stampLearner(Db.Learner l){ l.uuid=SyncManager.stamp(this,l.uuid); l.updatedAt=System.currentTimeMillis(); l.deviceId=SyncManager.deviceId(this); }
+    private void stampStaff(Db.Staff s){ s.uuid=SyncManager.stamp(this,s.uuid); s.updatedAt=System.currentTimeMillis(); s.deviceId=SyncManager.deviceId(this); }
+    private void stampMark(Db.Mark m){ m.uuid=SyncManager.stamp(this,m.uuid); m.updatedAt=System.currentTimeMillis(); m.deviceId=SyncManager.deviceId(this);
+        Db.Learner l=db.learners().byId(m.learnerId); if(l!=null) m.learnerUuid=l.uuid; }
+    private void stampTimetable(Db.TimetableEntry e){ e.uuid=SyncManager.stamp(this,e.uuid); e.updatedAt=System.currentTimeMillis(); e.deviceId=SyncManager.deviceId(this); }
+
+    private void refreshHeader() {
+        ((TextView) findViewById(R.id.schoolName))
+                .setText(schoolName().toUpperCase(Locale.US));
+    }
+    private String schoolName() { return Db.setting(this, "schoolName", "Mukuyu Junior School"); }
+    private String motto() { return Db.setting(this, "motto", ""); }
+
+    private void show(String m) {
+        module = m;
+        for (int i = 0; i < MODULES.length; i++) {
+            Button b = navButtons.get(i);
+            boolean sel = MODULES[i].equals(m);
+            b.setBackgroundColor(sel ? GOLD : Color.TRANSPARENT);
+            b.setTextColor(sel ? INK : Color.WHITE);
+        }
+        content.removeAllViews();
+        switch (m) {
+            case "Learners": learners(); break;
+            case "Marks": marks(); break;
+            case "Analysis": analysis(); break;
+            case "Report Cards": reports(); break;
+            case "Timetable": timetable(); break;
+            case "Staff": staff(); break;
+            case "Documents": documents(); break;
+            case "Settings": settings(); break;
+            default: dashboard();
+        }
+    }
+
+    // ---------- small UI helpers ----------
+    private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
+    private TextView text(String s, int sp, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s); t.setTextSize(sp); t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(0, dp(3), 0, dp(3));
+        return t;
+    }
+    private LinearLayout card() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackgroundColor(CARD); c.setPadding(dp(14), dp(10), dp(14), dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, 0, 0, dp(10)); c.setLayoutParams(lp);
+        content.addView(c);
+        return c;
+    }
+    private Button button(LinearLayout parent, String label, View.OnClickListener click) {
+        Button b = new Button(this);
+        b.setText(label); b.setAllCaps(false); b.setTextSize(15);
+        b.setBackgroundColor(MAROON); b.setTextColor(Color.WHITE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, dp(6), 0, dp(2)); b.setLayoutParams(lp);
+        b.setOnClickListener(click);
+        parent.addView(b);
+        return b;
+    }
+    private void empty(LinearLayout c, String msg) { c.addView(text(msg, 15, MUTED, false)); }
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+
+    private EditText field(LinearLayout form, String hint, String value) {
+        EditText e = new EditText(this);
+        e.setHint(hint); e.setText(value == null ? "" : value); e.setTextSize(16);
+        form.addView(e); return e;
+    }
+    private Spinner spinner(LinearLayout form, String[] items, String selected) {
+        Spinner s = new Spinner(this);
+        s.setAdapter(new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, items));
+        for (int i = 0; i < items.length; i++)
+            if (items[i].equals(selected)) s.setSelection(i);
+        form.addView(s); return s;
+    }
+    private void formDialog(String title, LinearLayout form, Runnable save) {
+        new AlertDialog.Builder(this).setTitle(title).setView(form)
+                .setPositiveButton("Save", (d, w) -> { save.run(); show(module); })
+                .setNegativeButton("Cancel", null).show();
+    }
+    private void confirm(String title, String msg, Runnable yes) {
+        new AlertDialog.Builder(this).setTitle(title).setMessage(msg)
+                .setPositiveButton("Delete", (d, w) -> { yes.run(); show(module); })
+                .setNegativeButton("Cancel", null).show();
+    }
+    private LinearLayout form() {
+        LinearLayout f = new LinearLayout(this);
+        f.setOrientation(LinearLayout.VERTICAL); f.setPadding(dp(18), dp(8), dp(18), 0);
+        return f;
+    }
+
+    // ---------- Dashboard ----------
+    private void dashboard() {
+        LinearLayout c = card();
+        c.addView(text("Welcome", 22, MAROON, true));
+        c.addView(text(schoolName() + (motto().isEmpty() ? "" : "\n" + motto()), 15, MUTED, false));
+        c.addView(text("Independent app — not linked to the website. "
+                + "Everything below is saved only on this phone and works offline.", 14, MUTED, false));
+        LinearLayout counts = card();
+        counts.addView(text("At a glance", 18, MAROON, true));
+        counts.addView(text("👩‍🎓 Learners: " + db.learners().count(), 17, INK, false));
+        counts.addView(text("👩‍🏫 Staff: " + db.staff().count(), 17, INK, false));
+        counts.addView(text("✏️ Marks recorded: " + db.marks().count(), 17, INK, false));
+        counts.addView(text("🗂️ Documents: " + db.documents().all().size(), 17, INK, false));
+        counts.addView(text("🕐 Timetable lessons: " + db.timetable().all().size(), 17, INK, false));
+        LinearLayout quick = card();
+        quick.addView(text("Quick actions", 18, MAROON, true));
+        button(quick, "＋ Add learner", v -> learnerForm(null));
+        button(quick, "✏️ Enter marks", v -> show("Marks"));
+        button(quick, "📄 Report cards", v -> show("Report Cards"));
+        button(quick, "⬇️ Check for app update", v -> UpdateChecker.check(this, true));
+        if (db.learners().count() == 0) {
+            LinearLayout start = card();
+            start.addView(text("Getting started", 18, MAROON, true));
+            empty(start, "No learners yet. Tap “Add learner” to add your own real learners — "
+                    + "this app starts empty, with no sample data.");
+        }
+    }
+
+    // ---------- Learners ----------
+    private void learners() {
+        LinearLayout head = card();
+        head.addView(text("Learners (" + db.learners().count() + ")", 20, MAROON, true));
+        button(head, "＋ Add learner", v -> learnerForm(null));
+        List<Db.Learner> all = db.learners().all();
+        if (all.isEmpty()) { LinearLayout c = card(); empty(c, "No learners yet."); }
+        for (Db.Learner l : all) {
+            LinearLayout c = card();
+            c.addView(text(l.name, 18, INK, true));
+            c.addView(text(join(" · ", l.grade, l.stream,
+                    l.admissionNo.isEmpty() ? "" : "Adm " + l.admissionNo), 14, MUTED, false));
+            if (!l.guardian.isEmpty() || !l.phone.isEmpty())
+                c.addView(text(join(" · ", l.guardian, l.phone), 14, MUTED, false));
+            button(c, "Edit", v -> learnerForm(l));
+            button(c, "Delete", v -> confirm("Delete learner",
+                    "Delete " + l.name + " and their marks? This cannot be undone.", () -> {
+                        for (Db.Mark mm : db.marks().forLearner(l.id)) { mm.deleted=1; stampMark(mm); db.marks().update(mm); } l.deleted=1; stampLearner(l); db.learners().update(l);
+                    }));
+        }
+    }
+    private void learnerForm(Db.Learner existing) {
+        Db.Learner l = existing == null ? new Db.Learner() : existing;
+        LinearLayout f = form();
+        EditText name = field(f, "Full name *", l.name);
+        EditText adm = field(f, "Admission number", l.admissionNo);
+        EditText grade = field(f, "Grade (e.g. Grade 7)", l.grade);
+        EditText stream = field(f, "Stream (e.g. NORTH)", l.stream);
+        EditText guardian = field(f, "Parent/guardian name", l.guardian);
+        EditText phone = field(f, "Parent phone", l.phone);
+        phone.setInputType(InputType.TYPE_CLASS_PHONE);
+        formDialog(existing == null ? "Add learner" : "Edit learner", f, () -> {
+            if (name.getText().toString().trim().isEmpty()) { toast("Name is required"); return; }
+            l.name = name.getText().toString().trim();
+            l.admissionNo = adm.getText().toString().trim();
+            l.grade = grade.getText().toString().trim();
+            l.stream = stream.getText().toString().trim();
+            l.guardian = guardian.getText().toString().trim();
+            l.phone = phone.getText().toString().trim();
+            stampLearner(l); if (existing == null) db.learners().insert(l); else db.learners().update(l);
+            toast("Saved " + l.name);
+        });
+    }
+
+    // ---------- Staff ----------
+    private void staff() {
+        LinearLayout head = card();
+        head.addView(text("Staff (" + db.staff().count() + ")", 20, MAROON, true));
+        button(head, "＋ Add staff member", v -> staffForm(null));
+        List<Db.Staff> all = db.staff().all();
+        if (all.isEmpty()) { LinearLayout c = card(); empty(c, "No staff yet."); }
+        for (Db.Staff s : all) {
+            LinearLayout c = card();
+            c.addView(text(s.name, 18, INK, true));
+            c.addView(text(join(" · ", s.role, s.subject, s.phone), 14, MUTED, false));
+            button(c, "Edit", v -> staffForm(s));
+            button(c, "Delete", v -> confirm("Delete staff member",
+                    "Delete " + s.name + "?", () -> { s.deleted=1; stampStaff(s); db.staff().update(s); }));
+        }
+    }
+    private void staffForm(Db.Staff existing) {
+        Db.Staff s = existing == null ? new Db.Staff() : existing;
+        LinearLayout f = form();
+        EditText name = field(f, "Full name *", s.name);
+        EditText role = field(f, "Role (Teacher, Deputy…)", s.role);
+        EditText subject = field(f, "Subject", s.subject);
+        EditText phone = field(f, "Phone", s.phone);
+        phone.setInputType(InputType.TYPE_CLASS_PHONE);
+        formDialog(existing == null ? "Add staff member" : "Edit staff member", f, () -> {
+            if (name.getText().toString().trim().isEmpty()) { toast("Name is required"); return; }
+            s.name = name.getText().toString().trim();
+            s.role = role.getText().toString().trim();
+            s.subject = subject.getText().toString().trim();
+            s.phone = phone.getText().toString().trim();
+            stampStaff(s); if (existing == null) db.staff().insert(s); else db.staff().update(s);
+            toast("Saved " + s.name);
+        });
+    }
+
+    // ---------- Marks ----------
+    private String currentYear() {
+        return Db.setting(this, "year",
+                String.valueOf(java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)));
+    }
+    private void marks() {
+        LinearLayout head = card();
+        head.addView(text("Marks", 20, MAROON, true));
+        head.addView(text("Scores out of 100. Missing marks are excluded from means — never counted as 0.",
+                14, MUTED, false));
+        if (db.learners().count() == 0) empty(head, "Add learners first, then enter marks.");
+        else button(head, "＋ Enter mark", v -> markForm(null));
+        Map<Long, String> names = learnerNames();
+        List<Db.Mark> all = db.marks().all();
+        if (all.isEmpty()) { LinearLayout c = card(); empty(c, "No marks recorded yet."); }
+        for (Db.Mark m : all) {
+            LinearLayout c = card();
+            c.addView(text(nameOf(names, m.learnerId) + " — " + m.subject,
+                    17, INK, true));
+            c.addView(text(m.term + " " + m.year + " · " + Calc.fmt(m.score) + "% · "
+                    + Calc.grade(m.score), 15, MUTED, false));
+            button(c, "Edit", v -> markForm(m));
+            button(c, "Delete", v -> confirm("Delete mark", "Delete this mark?",
+                    () -> { m.deleted=1; stampMark(m); db.marks().update(m); }));
+        }
+    }
+    private Map<Long, String> learnerNames() {
+        Map<Long, String> map = new LinkedHashMap<>();
+        for (Db.Learner l : db.learners().all()) map.put(l.id, l.name);
+        return map;
+    }
+    private void markForm(Db.Mark existing) {
+        List<Db.Learner> learners = db.learners().all();
+        if (learners.isEmpty()) { toast("Add a learner first"); return; }
+        Db.Mark m = existing == null ? new Db.Mark() : existing;
+        String[] names = new String[learners.size()];
+        int sel = 0;
+        for (int i = 0; i < learners.size(); i++) {
+            names[i] = learners.get(i).name
+                    + (learners.get(i).grade.isEmpty() ? "" : " (" + learners.get(i).grade + ")");
+            if (learners.get(i).id == m.learnerId) sel = i;
+        }
+        LinearLayout f = form();
+        f.addView(text("Learner", 14, MUTED, true));
+        Spinner learner = spinner(f, names, names[sel]);
+        f.addView(text("Subject", 14, MUTED, true));
+        Spinner subject = spinner(f, SUBJECTS, m.subject.isEmpty() ? SUBJECTS[0] : m.subject);
+        f.addView(text("Term", 14, MUTED, true));
+        Spinner term = spinner(f, TERMS, m.term);
+        EditText year = field(f, "Year", m.year.isEmpty() ? currentYear() : m.year);
+        year.setInputType(InputType.TYPE_CLASS_NUMBER);
+        EditText score = field(f, "Score out of 100 *",
+                existing == null ? "" : String.valueOf(m.score));
+        score.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        formDialog(existing == null ? "Enter mark" : "Edit mark", f, () -> {
+            double v;
+            try { v = Double.parseDouble(score.getText().toString().trim()); }
+            catch (Exception e) { toast("Enter a score between 0 and 100"); return; }
+            if (v < 0 || v > 100) { toast("Score must be between 0 and 100"); return; }
+            m.learnerId = learners.get(learner.getSelectedItemPosition()).id;
+            m.subject = SUBJECTS[subject.getSelectedItemPosition()];
+            m.term = TERMS[term.getSelectedItemPosition()];
+            m.year = year.getText().toString().trim();
+            m.score = v;
+            stampMark(m); if (existing == null) db.marks().insert(m); else db.marks().update(m);
+            toast("Saved " + Calc.fmt(v) + "% (" + Calc.grade(v) + ")");
+        });
+    }
+
+    // ---------- Analysis ----------
+    private void analysis() {
+        LinearLayout head = card();
+        head.addView(text("Analysis", 20, MAROON, true));
+        head.addView(text("Grading: EE1 ≥90 · EE2 ≥75 · ME1 ≥58 · ME2 ≥41 · AE1 ≥31 · "
+                + "AE2 ≥21 · BE1 ≥11 · BE2 below 11. Missing marks excluded.", 14, MUTED, false));
+        List<Db.Mark> all = db.marks().all();
+        if (all.isEmpty()) { LinearLayout c = card(); empty(c, "No marks yet — analysis appears here."); return; }
+
+        // Per-learner totals/means/positions
+        Map<Long, List<Double>> byLearner = new LinkedHashMap<>();
+        Map<String, List<Double>> bySubject = new LinkedHashMap<>();
+        for (Db.Mark m : all) {
+            addTo(byLearner, m.learnerId, m.score);
+            addTo(bySubject, m.subject, m.score);
+        }
+        List<Double> totals = new ArrayList<>();
+        for (List<Double> v : byLearner.values()) totals.add(Calc.total(v));
+        Map<Long, String> names = learnerNames();
+        List<Map.Entry<Long, List<Double>>> ranked = new ArrayList<>(byLearner.entrySet());
+        ranked.sort((a, b) -> Double.compare(Calc.total(b.getValue()), Calc.total(a.getValue())));
+
+        LinearLayout c = card();
+        c.addView(text("Learner ranking (by total marks)", 18, MAROON, true));
+        for (Map.Entry<Long, List<Double>> e : ranked) {
+            double total = Calc.total(e.getValue()), mean = Calc.mean(e.getValue());
+            c.addView(text(Calc.position(total, totals) + ". "
+                    + nameOf(names, e.getKey())
+                    + " — total " + Calc.fmt(total) + " · mean " + Calc.fmt(mean)
+                    + " · " + Calc.grade(mean) + " (" + e.getValue().size() + " subjects)",
+                    16, INK, false));
+        }
+        LinearLayout s = card();
+        s.addView(text("Subject means", 18, MAROON, true));
+        for (Map.Entry<String, List<Double>> e : bySubject.entrySet()) {
+            double mean = Calc.mean(e.getValue());
+            s.addView(text(e.getKey() + " — mean " + Calc.fmt(mean) + " · " + Calc.grade(mean)
+                    + " (" + e.getValue().size() + " marks)", 16, INK, false));
+        }
+        List<Double> allScores = new ArrayList<>();
+        for (Db.Mark m : all) allScores.add(m.score);
+        LinearLayout o = card();
+        o.addView(text("Overall", 18, MAROON, true));
+        o.addView(text("School mean " + Calc.fmt(Calc.mean(allScores)) + " · "
+                + Calc.grade(Calc.mean(allScores)) + " from " + allScores.size() + " marks",
+                16, INK, false));
+    }
+
+    // ---------- Report Cards ----------
+    private void reports() {
+        LinearLayout head = card();
+        head.addView(text("Report Cards", 20, MAROON, true));
+        head.addView(text("View, save as PDF, print or share — generated on this phone.",
+                14, MUTED, false));
+        List<Db.Learner> learners = db.learners().all();
+        if (learners.isEmpty()) { LinearLayout c = card(); empty(c, "Add learners and marks first."); return; }
+        for (Db.Learner l : learners) {
+            List<Db.Mark> ms = db.marks().forLearner(l.id);
+            LinearLayout c = card();
+            c.addView(text(l.name, 18, INK, true));
+            c.addView(text(join(" · ", l.grade, l.stream, ms.size() + " subjects"), 14, MUTED, false));
+            button(c, "👁 View report card", v -> viewReport(l));
+            button(c, "⬇️ Save PDF", v -> saveReportPdf(l));
+            button(c, "🖨 Print", v -> printReport(l));
+            button(c, "↗ Share", v -> shareText(reportText(l), "Report card — " + l.name));
+        }
+    }
+    private String reportText(Db.Learner l) {
+        List<Db.Mark> ms = db.marks().forLearner(l.id);
+        StringBuilder sb = new StringBuilder();
+        sb.append(schoolName().toUpperCase(Locale.US)).append("\n");
+        if (!motto().isEmpty()) sb.append(motto()).append("\n");
+        sb.append("REPORT CARD\n\n");
+        sb.append("Name: ").append(l.name).append("\n");
+        if (!l.admissionNo.isEmpty()) sb.append("Admission No: ").append(l.admissionNo).append("\n");
+        sb.append("Class: ").append(join(" ", l.grade, l.stream)).append("\n\n");
+        List<Double> scores = new ArrayList<>();
+        for (Db.Mark m : ms) {
+            scores.add(m.score);
+            sb.append(String.format(Locale.US, "%-26s %5.1f%%  %s%n",
+                    m.subject, m.score, Calc.grade(m.score)));
+        }
+        if (ms.isEmpty()) sb.append("No marks recorded yet.\n");
+        double mean = Calc.mean(scores);
+        sb.append("\nTotal: ").append(Calc.fmt(Calc.total(scores)))
+          .append("\nMean: ").append(Calc.fmt(mean));
+        if (!Double.isNaN(mean))
+            sb.append("  ").append(Calc.grade(mean))
+              .append(" (").append(Calc.gradeLabel(Calc.grade(mean))).append(")");
+        // Position among learners with marks
+        Map<Long, List<Double>> byLearner = new LinkedHashMap<>();
+        for (Db.Mark m : db.marks().all())
+            addTo(byLearner, m.learnerId, m.score);
+        if (byLearner.containsKey(l.id)) {
+            List<Double> totals = new ArrayList<>();
+            for (List<Double> v : byLearner.values()) totals.add(Calc.total(v));
+            sb.append("\nPosition: ").append(Calc.position(Calc.total(scores), totals))
+              .append(" of ").append(totals.size());
+        }
+        sb.append("\n\nGenerated by Mukuyu Independent app (offline, on-device).");
+        return sb.toString();
+    }
+    private void viewReport(Db.Learner l) {
+        TextView t = new TextView(this);
+        t.setText(reportText(l)); t.setTextSize(16); t.setTextColor(INK);
+        t.setTypeface(Typeface.MONOSPACE); t.setPadding(dp(18), dp(12), dp(18), dp(12));
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(t);
+        new AlertDialog.Builder(this).setTitle("Report card — " + l.name).setView(sv)
+                .setPositiveButton("Save PDF", (d, w) -> saveReportPdf(l))
+                .setNeutralButton("Print", (d, w) -> printReport(l))
+                .setNegativeButton("Close", null).show();
+    }
+    private File reportPdfFile(Db.Learner l) throws Exception {
+        File dir = new File(getFilesDir(), "reports");
+        if (!dir.exists()) dir.mkdirs();
+        String safe = l.name.replaceAll("[^A-Za-z0-9]+", "_");
+        File out = new File(dir, "Report_" + safe + ".pdf");
+        PdfDocument doc = new PdfDocument();
+        PdfDocument.PageInfo info = new PdfDocument.PageInfo.Builder(595, 842, 1).create();
+        PdfDocument.Page page = doc.startPage(info);
+        android.graphics.Canvas canvas = page.getCanvas();
+        Paint title = new Paint(); title.setColor(MAROON); title.setTextSize(22);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        Paint body = new Paint(); body.setColor(INK); body.setTextSize(13);
+        Paint gold = new Paint(); gold.setColor(GOLD);
+        canvas.drawRect(0, 0, 595, 10, gold);
+        float y = 56;
+        String[] lines = reportText(l).split("\n");
+        for (int i = 0; i < lines.length; i++) {
+            canvas.drawText(lines[i], 48, y, i == 0 ? title : body);
+            y += i == 0 ? 34 : 20;
+            if (y > 800) break;
+        }
+        doc.finishPage(page);
+        try (FileOutputStream fos = new FileOutputStream(out)) { doc.writeTo(fos); }
+        doc.close();
+        return out;
+    }
+    private void saveReportPdf(Db.Learner l) {
+        try {
+            File f = reportPdfFile(l);
+            toast("Saved PDF: " + f.getName() + " (app storage). Use Share to send it.");
+            shareFile(f, "application/pdf", "Report card — " + l.name);
+        } catch (Exception e) { toast("Could not save PDF: " + e.getMessage()); }
+    }
+    private void printReport(Db.Learner l) {
+        WebView web = new WebView(this);
+        web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
+                if (pm != null) pm.print("Report card — " + l.name,
+                        view.createPrintDocumentAdapter("Report card — " + l.name),
+                        new PrintAttributes.Builder().build());
+            }
+        });
+        String html = "<html><body style='font-family:sans-serif;padding:24px'>"
+                + "<h2 style='color:#6B1220'>" + esc(schoolName()) + "</h2><pre style='font-size:15px'>"
+                + esc(reportText(l)) + "</pre></body></html>";
+        web.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+    }
+    private static String esc(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+    private void shareText(String text, String title) {
+        Intent i = new Intent(Intent.ACTION_SEND);
+        i.setType("text/plain"); i.putExtra(Intent.EXTRA_SUBJECT, title);
+        i.putExtra(Intent.EXTRA_TEXT, text);
+        startActivity(Intent.createChooser(i, title));
+    }
+    private void shareFile(File f, String mime, String title) {
+        Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".files", f);
+        Intent i = new Intent(Intent.ACTION_SEND);
+        i.setType(mime); i.putExtra(Intent.EXTRA_STREAM, uri);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivity(Intent.createChooser(i, title));
+    }
+
+    // ---------- Timetable ----------
+    private void timetable() {
+        LinearLayout head = card();
+        head.addView(text("Timetable", 20, MAROON, true));
+        button(head, "＋ Add lesson", v -> timetableForm(null));
+        List<Db.TimetableEntry> all = db.timetable().all();
+        if (all.isEmpty()) { LinearLayout c = card(); empty(c, "No lessons yet."); }
+        String day = "";
+        for (Db.TimetableEntry t : all) {
+            if (!t.day.equals(day)) {
+                day = t.day;
+                LinearLayout h = card();
+                h.addView(text(day, 18, MAROON, true));
+            }
+            LinearLayout c = card();
+            c.addView(text(join(" · ", t.time, t.subject, t.grade), 17, INK, true));
+            if (!t.teacher.isEmpty()) c.addView(text(t.teacher, 14, MUTED, false));
+            button(c, "Edit", v -> timetableForm(t));
+            button(c, "Delete", v -> confirm("Delete lesson", "Delete this lesson?",
+                    () -> { t.deleted=1; stampTimetable(t); db.timetable().update(t); }));
+        }
+    }
+    private void timetableForm(Db.TimetableEntry existing) {
+        Db.TimetableEntry t = existing == null ? new Db.TimetableEntry() : existing;
+        LinearLayout f = form();
+        f.addView(text("Day", 14, MUTED, true));
+        Spinner day = spinner(f, DAYS, t.day);
+        EditText time = field(f, "Time (e.g. 08:00-08:40)", t.time);
+        EditText grade = field(f, "Grade/class", t.grade);
+        f.addView(text("Subject", 14, MUTED, true));
+        Spinner subject = spinner(f, SUBJECTS, t.subject.isEmpty() ? SUBJECTS[0] : t.subject);
+        EditText teacher = field(f, "Teacher", t.teacher);
+        formDialog(existing == null ? "Add lesson" : "Edit lesson", f, () -> {
+            t.day = DAYS[day.getSelectedItemPosition()];
+            t.time = time.getText().toString().trim();
+            t.grade = grade.getText().toString().trim();
+            t.subject = SUBJECTS[subject.getSelectedItemPosition()];
+            t.teacher = teacher.getText().toString().trim();
+            stampTimetable(t); if (existing == null) db.timetable().insert(t); else db.timetable().update(t);
+            toast("Lesson saved");
+        });
+    }
+
+    // ---------- Documents ----------
+    private File docsDir() {
+        File d = new File(getFilesDir(), "documents");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+    private void documents() {
+        LinearLayout head = card();
+        head.addView(text("Documents", 20, MAROON, true));
+        head.addView(text("Imported files are copied into this app's storage on the phone.",
+                14, MUTED, false));
+        button(head, "＋ Import document", v -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("*/*");
+            startActivityForResult(i, REQ_IMPORT_DOC);
+        });
+        List<Db.DocumentMeta> all = db.documents().all();
+        if (all.isEmpty()) { LinearLayout c = card(); empty(c, "No documents yet."); }
+        for (Db.DocumentMeta d : all) {
+            LinearLayout c = card();
+            c.addView(text(d.name, 17, INK, true));
+            c.addView(text((d.size / 1024) + " KB · " + new SimpleDateFormat(
+                    "dd MMM yyyy", Locale.US).format(new Date(d.addedAt)), 14, MUTED, false));
+            File f = new File(docsDir(), d.fileName);
+            button(c, "Open / share", v -> {
+                if (f.exists()) shareFile(f, d.mime.isEmpty() ? "*/*" : d.mime, d.name);
+                else toast("File missing from app storage");
+            });
+            button(c, "Delete", v -> confirm("Delete document", "Delete " + d.name + "?", () -> {
+                if (f.exists()) f.delete();
+                db.documents().delete(d);
+            }));
+        }
+    }
+    private void importDocument(Uri uri) {
+        try {
+            String name = "document";
+            try (android.database.Cursor cur = getContentResolver().query(uri, null, null, null, null)) {
+                if (cur != null && cur.moveToFirst()) {
+                    int i = cur.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                    if (i >= 0 && cur.getString(i) != null) name = cur.getString(i);
+                }
+            }
+            String mime = getContentResolver().getType(uri);
+            String stored = System.currentTimeMillis() + "_" + name.replaceAll("[^A-Za-z0-9._-]", "_");
+            File out = new File(docsDir(), stored);
+            long size = 0;
+            try (InputStream in = getContentResolver().openInputStream(uri);
+                 OutputStream os = new FileOutputStream(out)) {
+                byte[] buf = new byte[8192]; int n;
+                while (in != null && (n = in.read(buf)) > 0) { os.write(buf, 0, n); size += n; }
+            }
+            Db.DocumentMeta d = new Db.DocumentMeta();
+            d.name = name; d.fileName = stored; d.mime = mime == null ? "" : mime;
+            d.size = size; d.addedAt = System.currentTimeMillis();
+            db.documents().insert(d);
+            toast("Imported " + name);
+            show("Documents");
+        } catch (Exception e) { toast("Import failed: " + e.getMessage()); }
+    }
+
+    // ---------- Settings / backup ----------
+    private void settings() {
+        LinearLayout c = card();
+        c.addView(text("Settings", 20, MAROON, true));
+        EditText name = field(c, "School name", schoolName());
+        EditText motto = field(c, "Motto", motto());
+        EditText year = field(c, "Current year", currentYear());
+        year.setInputType(InputType.TYPE_CLASS_NUMBER);
+        button(c, "Save settings", v -> {
+            Db.putSetting(this, "schoolName", name.getText().toString().trim());
+            Db.putSetting(this, "motto", motto.getText().toString().trim());
+            Db.putSetting(this, "year", year.getText().toString().trim());
+            refreshHeader(); toast("Settings saved");
+        });
+
+        LinearLayout sy = card();
+        sy.addView(text("Teacher sync (share with other teachers)", 18, MAROON, true));
+        if (!SyncManager.configured()) {
+            sy.addView(text("Sync backend not configured in this build yet. "
+                    + "App works fully offline/local. Admin: create the free Supabase "
+                    + "project (supabase/schema.sql) and add SUPABASE_URL + "
+                    + "SUPABASE_ANON_KEY build secrets, then push to GitHub — "
+                    + "auto-update delivers sync to all teachers.", 14, MUTED, false));
+        } else {
+            String email0 = Db.setting(this, "syncEmail", "");
+            String code0 = Db.setting(this, "syncSchoolCode", "");
+            String role0 = Db.setting(this, "syncRole", "");
+            sy.addView(text(email0.isEmpty() ? "Not signed in."
+                    : "Signed in: " + email0 + (code0.isEmpty() ? ""
+                    : "\nSchool invite code: " + code0 + " (" + role0 + ")")
+                    + "\nShare the invite code with teachers; they install the app, "
+                    + "sign up, join with the code, and learners/marks/timetable/staff "
+                    + "sync between phones. Works offline; syncs automatically when "
+                    + "internet returns.", 14, MUTED, false));
+            EditText email = field(sy, "Teacher email", email0);
+            EditText pass = field(sy, "Password", "");
+            pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            EditText code = field(sy, "School invite code (to join)", "");
+            SyncManager.Callback cb = (ok, msg) -> runOnUiThread(() -> { toast(msg); show("Settings"); });
+            button(sy, "Create teacher account", v -> SyncManager.signUp(this,
+                    email.getText().toString().trim(), pass.getText().toString(), cb));
+            button(sy, "Sign in", v -> SyncManager.signIn(this,
+                    email.getText().toString().trim(), pass.getText().toString(), cb));
+            button(sy, "Create school (admin, get invite code)", v ->
+                    SyncManager.createSchool(this, schoolName(), cb));
+            button(sy, "Join school with invite code", v ->
+                    SyncManager.joinSchool(this, code.getText().toString(), cb));
+            button(sy, "🔄 Sync now", v -> SyncManager.syncNow(this, cb));
+            button(sy, "Sign out of sync", v -> { SyncManager.signOut(this); toast("Signed out"); show("Settings"); });
+        }
+        LinearLayout b = card();
+        b.addView(text("Backup", 18, MAROON, true));
+        b.addView(text("Export all learners, staff, marks, timetable and settings as one JSON file. "
+                + "Import it on another phone or after reinstalling. Documents files are not "
+                + "inside the JSON — keep them separately.", 14, MUTED, false));
+        button(b, "⬇️ Export backup (JSON)", v -> {
+            Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("application/json");
+            i.putExtra(Intent.EXTRA_TITLE, "mukuyu-independent-backup.json");
+            startActivityForResult(i, REQ_EXPORT_BACKUP);
+        });
+        button(b, "⬆️ Import backup (JSON)", v -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("*/*");
+            startActivityForResult(i, REQ_IMPORT_BACKUP);
+        });
+        LinearLayout u = card();
+        u.addView(text("App update", 18, MAROON, true));
+        u.addView(text("Version " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")\n"
+                + "Updates come from GitHub Releases (" + UpdateChecker.REPO + "). "
+                + "When the repo is updated, a new release is published automatically and this "
+                + "app offers it. Installing over the old app keeps all data.", 14, MUTED, false));
+        button(u, "⬇️ Check for update now", v -> UpdateChecker.check(this, true));
+        LinearLayout a = card();
+        a.addView(text("About", 18, MAROON, true));
+        a.addView(text("Mukuyu Independent is school-related but independent: it is not linked "
+                + "to the Mukuyu website or database. All records stay in a local database on "
+                + "this phone and work offline. Internet is used only for app updates and, if the admin enables it, teacher sync to this app's own backend.", 14, MUTED, false));
+    }
+
+    private String backupJson() throws Exception {
+        JSONObject root = new JSONObject();
+        root.put("app", "mukuyu-independent"); root.put("version", 1);
+        root.put("exportedAt", System.currentTimeMillis());
+        JSONArray learners = new JSONArray();
+        for (Db.Learner l : db.learners().all()) learners.put(new JSONObject()
+                .put("id", l.id).put("name", l.name).put("admissionNo", l.admissionNo)
+                .put("grade", l.grade).put("stream", l.stream)
+                .put("guardian", l.guardian).put("phone", l.phone));
+        root.put("learners", learners);
+        JSONArray staff = new JSONArray();
+        for (Db.Staff s : db.staff().all()) staff.put(new JSONObject()
+                .put("name", s.name).put("role", s.role).put("subject", s.subject).put("phone", s.phone));
+        root.put("staff", staff);
+        JSONArray marks = new JSONArray();
+        for (Db.Mark m : db.marks().all()) marks.put(new JSONObject()
+                .put("learnerId", m.learnerId).put("subject", m.subject)
+                .put("term", m.term).put("year", m.year).put("score", m.score));
+        root.put("marks", marks);
+        JSONArray tt = new JSONArray();
+        for (Db.TimetableEntry t : db.timetable().all()) tt.put(new JSONObject()
+                .put("day", t.day).put("time", t.time).put("grade", t.grade)
+                .put("subject", t.subject).put("teacher", t.teacher));
+        root.put("timetable", tt);
+        JSONObject settings = new JSONObject();
+        for (Db.Setting s : db.settings().all())
+            if (!s.key.equals("lastUpdateCheck") && !s.key.startsWith("sync")) settings.put(s.key, s.value);
+        root.put("settings", settings);
+        return root.toString(2);
+    }
+    private void importBackup(Uri uri) {
+        try {
+            StringBuilder sb = new StringBuilder();
+            try (InputStream in = getContentResolver().openInputStream(uri);
+                 BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+                String line; while ((line = r.readLine()) != null) sb.append(line);
+            }
+            JSONObject root = new JSONObject(sb.toString());
+            if (!"mukuyu-independent".equals(root.optString("app")))
+                throw new Exception("Not a Mukuyu Independent backup");
+            // Replace current data with the backup (confirmed by user below is v2;
+            // v1 imports into the existing data set, remapping learner ids).
+            Map<Long, Long> idMap = new LinkedHashMap<>();
+            JSONArray learners = root.optJSONArray("learners");
+            if (learners != null) for (int i = 0; i < learners.length(); i++) {
+                JSONObject o = learners.getJSONObject(i);
+                Db.Learner l = new Db.Learner();
+                l.name = o.optString("name"); l.admissionNo = o.optString("admissionNo");
+                l.grade = o.optString("grade"); l.stream = o.optString("stream");
+                l.guardian = o.optString("guardian"); l.phone = o.optString("phone");
+                stampLearner(l); idMap.put(o.optLong("id"), db.learners().insert(l));
+            }
+            JSONArray staff = root.optJSONArray("staff");
+            if (staff != null) for (int i = 0; i < staff.length(); i++) {
+                JSONObject o = staff.getJSONObject(i);
+                Db.Staff s = new Db.Staff();
+                s.name = o.optString("name"); s.role = o.optString("role");
+                s.subject = o.optString("subject"); s.phone = o.optString("phone");
+                stampStaff(s); db.staff().insert(s);
+            }
+            JSONArray marks = root.optJSONArray("marks");
+            if (marks != null) for (int i = 0; i < marks.length(); i++) {
+                JSONObject o = marks.getJSONObject(i);
+                Long newId = idMap.get(o.optLong("learnerId"));
+                if (newId == null) continue;
+                Db.Mark m = new Db.Mark();
+                m.learnerId = newId; m.subject = o.optString("subject");
+                m.term = o.optString("term", "Term 1"); m.year = o.optString("year");
+                m.score = o.optDouble("score");
+                stampMark(m); db.marks().insert(m);
+            }
+            JSONArray tt = root.optJSONArray("timetable");
+            if (tt != null) for (int i = 0; i < tt.length(); i++) {
+                JSONObject o = tt.getJSONObject(i);
+                Db.TimetableEntry t = new Db.TimetableEntry();
+                t.day = o.optString("day", "Monday"); t.time = o.optString("time");
+                t.grade = o.optString("grade"); t.subject = o.optString("subject");
+                t.teacher = o.optString("teacher");
+                stampTimetable(t); db.timetable().insert(t);
+            }
+            JSONObject settings = root.optJSONObject("settings");
+            if (settings != null) {
+                java.util.Iterator<String> keys = settings.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    Db.putSetting(this, k, settings.optString(k));
+                }
+            }
+            refreshHeader();
+            toast("Backup imported");
+            show("Dashboard");
+        } catch (Exception e) { toast("Import failed: " + e.getMessage()); }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        if (request == REQ_IMPORT_DOC) importDocument(uri);
+        else if (request == REQ_IMPORT_BACKUP) importBackup(uri);
+        else if (request == REQ_EXPORT_BACKUP) {
+            try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                os.write(backupJson().getBytes(StandardCharsets.UTF_8));
+                toast("Backup exported");
+            } catch (Exception e) { toast("Export failed: " + e.getMessage()); }
+        }
+    }
+
+    private static String nameOf(Map<Long, String> names, long id) {
+        String n = names.get(id); return n == null ? "Learner" : n;
+    }
+    private static <K> void addTo(Map<K, List<Double>> map, K key, double v) {
+        List<Double> list = map.get(key);
+        if (list == null) { list = new ArrayList<>(); map.put(key, list); }
+        list.add(v);
+    }
+    private static String join(String sep, String... parts) {
+        StringBuilder sb = new StringBuilder();
+        for (String p : parts) {
+            if (p == null || p.trim().isEmpty()) continue;
+            if (sb.length() > 0) sb.append(sep);
+            sb.append(p.trim());
+        }
+        return sb.toString();
+    }
+}

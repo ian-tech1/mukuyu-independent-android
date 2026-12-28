@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="maroon">#6B1220</color>
+    <color name="maroon_dark">#4A0C16</color>
+    <color name="gold">#C9A227</color>
+    <color name="gold_light">#F3D97B</color>
+    <color name="cream">#FFF8EC</color>
+    <color name="ink">#241A12</color>
+    <color name="muted">#6E5F52</color>
+    <color name="card">#FFFFFF</color>
+    <color name="line">#E8DCC8</color>
+</resources>

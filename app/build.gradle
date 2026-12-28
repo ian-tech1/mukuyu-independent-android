@@ -1,0 +1,58 @@
+plugins { id 'com.android.application' }
+
+// Version comes from CI: versionCode = run number, versionName = 1.0.<run>.
+// Local builds default to 1 / 1.0.0.
+def vc = (System.getenv('ANDROID_VERSION_CODE') ?: '1').toInteger()
+def vn = System.getenv('ANDROID_VERSION_NAME') ?: '1.0.0'
+
+// Persistent release signing (required so updates install over the old app
+// keeping data): CI decodes ANDROID_KEYSTORE_BASE64 secret to release.keystore
+// in the repo root and sets ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS /
+// ANDROID_KEY_PASSWORD. Without it we fall back to the debug key, which is
+// fine for a first install but CANNOT update an app signed with another key.
+def ksFile = rootProject.file('release.keystore')
+def hasReleaseKey = ksFile.exists() && System.getenv('ANDROID_KEYSTORE_PASSWORD')
+
+android {
+    namespace 'com.mukuyujuniorschool.independent'
+    compileSdk 35
+    buildFeatures { buildConfig true }
+    defaultConfig {
+        applicationId 'com.mukuyujuniorschool.independent'
+        minSdk 23
+        targetSdk 35
+        versionCode vc
+        versionName vn
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        // Teacher-sync backend (dedicated Supabase project). Publishable anon
+        // key only — RLS protects data. Empty = sync disabled, app local-only.
+        buildConfigField "String", "SUPABASE_URL", "\"" + (System.getenv('SUPABASE_URL') ?: '') + "\""
+        buildConfigField "String", "SUPABASE_ANON_KEY", "\"" + (System.getenv('SUPABASE_ANON_KEY') ?: '') + "\""
+    }
+    signingConfigs {
+        if (hasReleaseKey) {
+            release {
+                storeFile ksFile
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS') ?: 'mukuyu'
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD') ?: System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig hasReleaseKey ? signingConfigs.release : signingConfigs.debug
+        }
+        debug { }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    packaging { resources { excludes += ['/META-INF/{AL2.0,LGPL2.1}'] } }
+}
+dependencies {
+    implementation 'androidx.core:core:1.15.0'
+    implementation 'androidx.room:room-runtime:2.7.2'
+    annotationProcessor 'androidx.room:room-compiler:2.7.2'
+    testImplementation 'junit:junit:4.13.2'
+}
