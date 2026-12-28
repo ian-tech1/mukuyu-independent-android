@@ -58,9 +58,14 @@ public class MainActivity extends Activity {
             "Timetable", "School Services", "Documents", "Parents Feedback", "Notifications",
             "Newsletters", "Analysis", "Report cards", "Mark lists", "Students progress",
             "Staff", "Mail log", "Settings", "Calendar", "Music / Videos / TV"};
-    private static final String[] SUBJECTS = {"English", "Kiswahili", "Mathematics",
-            "Integrated Science", "Social Studies", "Religious Education", "Agriculture",
-            "Pre-Technical Studies", "Creative Arts", "Other"};
+    private static final String[] SUBJECTS = {"MATHEMATICS", "ENGLISH", "KISWAHILI",
+            "SOCIAL STUDIES", "CHRISTIAN RELIGIOUS EDUCATION", "INTEGRATED SCIENCE",
+            "AGRICULTURE AND NUTRITION", "CREATIVE ARTS & SPORTS", "PRETECHNICAL STUDIES"};
+    private static final String[] GRADES = {"Grade 7", "Grade 8", "Grade 9"};
+    private static final String[] STREAMS = {"NORTH", "SOUTH"};
+    private static final String[] EXAMS = {"CAT 1", "CAT 2"};
+    private static final String[] YEARS = {"2024", "2025", "2026", "2027", "2028"};
+    private String fGrade="All", fStream="All", fTerm="All", fYear="All", fExam="All", fSearch="";
     private static final String[] TERMS = {"Term 1", "Term 2", "Term 3"};
     private static final String[] DAYS = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday"};
 
@@ -184,7 +189,7 @@ public class MainActivity extends Activity {
         s.setAdapter(new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_dropdown_item, items));
         for (int i = 0; i < items.length; i++)
-            if (items[i].equals(selected)) s.setSelection(i);
+            if (items[i].equalsIgnoreCase(selected==null?"":selected.trim())) s.setSelection(i);
         form.addView(s); return s;
     }
     private void formDialog(String title, LinearLayout form, Runnable save) {
@@ -203,6 +208,40 @@ public class MainActivity extends Activity {
         return f;
     }
 
+
+    // ---------- Website-style filters ----------
+    private static String[] withAll(String[] a){String[] r=new String[a.length+1];r[0]="All";System.arraycopy(a,0,r,1,a.length);return r;}
+    private static boolean match(String filter,String value){return filter==null||filter.equals("All")||filter.equalsIgnoreCase(value==null?"":value.trim());}
+    private boolean learnerMatches(Db.Learner l){
+        if(!match(fGrade,l.grade)||!match(fStream,l.stream))return false;
+        if(fSearch==null||fSearch.trim().isEmpty())return true;
+        String q=fSearch.trim().toLowerCase(Locale.US);
+        return l.name.toLowerCase(Locale.US).contains(q)||l.admissionNo.toLowerCase(Locale.US).contains(q);
+    }
+    private boolean markMatches(Db.Mark m){
+        Db.Learner l=db.learners().byId(m.learnerId);
+        return match(fTerm,m.term)&&match(fYear,m.year)&&match(fExam,normExam(m.exam))
+            &&(l==null||(match(fGrade,l.grade)&&match(fStream,l.stream)));
+    }
+    private List<Db.Learner> filteredLearners(){List<Db.Learner> r=new ArrayList<>();for(Db.Learner l:db.learners().all())if(learnerMatches(l))r.add(l);return r;}
+    private List<Db.Mark> filteredMarks(){List<Db.Mark> r=new ArrayList<>();for(Db.Mark m:db.marks().all())if(markMatches(m))r.add(m);
+        r.sort((a,b)->{int i=Integer.compare(subjectIndex(a.subject),subjectIndex(b.subject));return i!=0?i:a.subject.compareToIgnoreCase(b.subject);});return r;}
+    private List<Db.Mark> filteredMarksFor(long learnerId){List<Db.Mark> r=new ArrayList<>();for(Db.Mark m:filteredMarks())if(m.learnerId==learnerId)r.add(m);return r;}
+    private static int subjectIndex(String s){for(int i=0;i<SUBJECTS.length;i++)if(SUBJECTS[i].equalsIgnoreCase(s==null?"":s.trim()))return i;return 99;}
+    private void filterCard(boolean search){
+        LinearLayout c=card(); c.addView(text("Filter — like website",18,MAROON,true));
+        final EditText q=search?field(c,"Search learner name / admission no.",fSearch):null;
+        c.addView(text("Grade",13,MUTED,true)); Spinner g=spinner(c,withAll(GRADES),fGrade);
+        c.addView(text("Stream",13,MUTED,true)); Spinner st=spinner(c,withAll(STREAMS),fStream);
+        c.addView(text("Term",13,MUTED,true)); Spinner te=spinner(c,withAll(TERMS),fTerm);
+        c.addView(text("Year",13,MUTED,true)); Spinner y=spinner(c,withAll(YEARS),fYear);
+        c.addView(text("Exam",13,MUTED,true)); Spinner ex=spinner(c,withAll(EXAMS),fExam);
+        button(c,"Apply filters",v->{fGrade=withAll(GRADES)[g.getSelectedItemPosition()];fStream=withAll(STREAMS)[st.getSelectedItemPosition()];
+            fTerm=withAll(TERMS)[te.getSelectedItemPosition()];fYear=withAll(YEARS)[y.getSelectedItemPosition()];
+            fExam=withAll(EXAMS)[ex.getSelectedItemPosition()];if(q!=null)fSearch=q.getText().toString();show(module);});
+        button(c,"Clear filters",v->{fGrade=fStream=fTerm=fYear=fExam="All";fSearch="";show(module);});
+    }
+
     // ---------- Dashboard ----------
     private void dashboard() {
         LinearLayout c = card();
@@ -217,6 +256,8 @@ public class MainActivity extends Activity {
         counts.addView(text("✏️ Marks recorded: " + db.marks().count(), 17, INK, false));
         counts.addView(text("🗂️ Documents: " + db.documents().all().size(), 17, INK, false));
         counts.addView(text("🕐 Timetable lessons: " + db.timetable().all().size(), 17, INK, false));
+        for(String g:GRADES)for(String s:STREAMS){int n=0;for(Db.Learner l:db.learners().all())if(g.equalsIgnoreCase(l.grade)&&s.equalsIgnoreCase(l.stream))n++;
+            if(n>0)counts.addView(text(g+" "+s+": "+n+" learners",15,MUTED,false));}
         LinearLayout quick = card();
         quick.addView(text("Quick actions", 18, MAROON, true));
         button(quick, "＋ Add learner", v -> learnerForm(null));
@@ -236,7 +277,9 @@ public class MainActivity extends Activity {
         LinearLayout head = card();
         head.addView(text("Learners (" + db.learners().count() + ")", 20, MAROON, true));
         button(head, "＋ Add learner", v -> learnerForm(null));
-        List<Db.Learner> all = db.learners().all();
+        filterCard(true);
+        List<Db.Learner> all = filteredLearners();
+        head.addView(text("Showing "+all.size()+" of "+db.learners().count(),14,MUTED,false));
         if (all.isEmpty()) { LinearLayout c = card(); empty(c, "No learners yet."); }
         for (Db.Learner l : all) {
             LinearLayout c = card();
@@ -257,8 +300,8 @@ public class MainActivity extends Activity {
         LinearLayout f = form();
         EditText name = field(f, "Full name *", l.name);
         EditText adm = field(f, "Admission number", l.admissionNo);
-        EditText grade = field(f, "Grade (e.g. Grade 7)", l.grade);
-        EditText stream = field(f, "Stream (e.g. NORTH)", l.stream);
+        f.addView(text("Grade",14,MUTED,true)); Spinner grade = spinner(f, GRADES, l.grade.isEmpty()?GRADES[0]:l.grade);
+        f.addView(text("Stream",14,MUTED,true)); Spinner stream = spinner(f, STREAMS, l.stream.isEmpty()?STREAMS[0]:l.stream);
         EditText guardian = field(f, "Parent/guardian name", l.guardian);
         EditText phone = field(f, "Parent phone", l.phone);
         phone.setInputType(InputType.TYPE_CLASS_PHONE);
@@ -266,8 +309,8 @@ public class MainActivity extends Activity {
             if (name.getText().toString().trim().isEmpty()) { toast("Name is required"); return; }
             l.name = name.getText().toString().trim();
             l.admissionNo = adm.getText().toString().trim();
-            l.grade = grade.getText().toString().trim();
-            l.stream = stream.getText().toString().trim();
+            l.grade = GRADES[grade.getSelectedItemPosition()];
+            l.stream = STREAMS[stream.getSelectedItemPosition()];
             l.guardian = guardian.getText().toString().trim();
             l.phone = phone.getText().toString().trim();
             stampLearner(l); if (existing == null) db.learners().insert(l); else db.learners().update(l);
@@ -322,14 +365,16 @@ public class MainActivity extends Activity {
                 14, MUTED, false));
         if (db.learners().count() == 0) empty(head, "Add learners first, then enter marks.");
         else button(head, "＋ Enter mark", v -> markForm(null));
+        filterCard(true);
         Map<Long, String> names = learnerNames();
-        List<Db.Mark> all = db.marks().all();
+        List<Db.Mark> all = filteredMarks();
+        head.addView(text("Showing "+all.size()+" of "+db.marks().count()+" marks",14,MUTED,false));
         if (all.isEmpty()) { LinearLayout c = card(); empty(c, "No marks recorded yet."); }
         for (Db.Mark m : all) {
             LinearLayout c = card();
             c.addView(text(nameOf(names, m.learnerId) + " — " + m.subject,
                     17, INK, true));
-            c.addView(text(m.term + " " + m.year + " · " + Calc.fmt(m.score) + "% · "
+            c.addView(text(m.exam + " · " + m.term + " " + m.year + " · " + Calc.fmt(m.score) + "% · "
                     + Calc.grade(m.score), 15, MUTED, false));
             button(c, "Edit", v -> markForm(m));
             button(c, "Delete", v -> confirm("Delete mark", "Delete this mark?",
@@ -359,8 +404,10 @@ public class MainActivity extends Activity {
         Spinner subject = spinner(f, SUBJECTS, m.subject.isEmpty() ? SUBJECTS[0] : m.subject);
         f.addView(text("Term", 14, MUTED, true));
         Spinner term = spinner(f, TERMS, m.term);
-        EditText year = field(f, "Year", m.year.isEmpty() ? currentYear() : m.year);
-        year.setInputType(InputType.TYPE_CLASS_NUMBER);
+        f.addView(text("Exam", 14, MUTED, true));
+        Spinner exam = spinner(f, EXAMS, m.exam==null||m.exam.isEmpty()?"CAT 1":m.exam);
+        f.addView(text("Year", 14, MUTED, true));
+        Spinner year = spinner(f, YEARS, m.year.isEmpty() ? currentYear() : m.year);
         EditText score = field(f, "Score out of 100 *",
                 existing == null ? "" : String.valueOf(m.score));
         score.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
@@ -372,9 +419,12 @@ public class MainActivity extends Activity {
             m.learnerId = learners.get(learner.getSelectedItemPosition()).id;
             m.subject = SUBJECTS[subject.getSelectedItemPosition()];
             m.term = TERMS[term.getSelectedItemPosition()];
-            m.year = year.getText().toString().trim();
+            m.exam = EXAMS[exam.getSelectedItemPosition()];
+            m.year = YEARS[year.getSelectedItemPosition()];
             m.score = v;
-            stampMark(m); if (existing == null) db.marks().insert(m); else db.marks().update(m);
+            if (existing == null) { for(Db.Mark old:db.marks().forLearner(m.learnerId))
+                if(old.subject.equalsIgnoreCase(m.subject)&&old.term.equals(m.term)&&old.year.equals(m.year)&&old.exam.equals(m.exam)){m.id=old.id;m.uuid=old.uuid;break;} }
+            stampMark(m); if (m.id == 0) db.marks().insert(m); else db.marks().update(m);
             toast("Saved " + Calc.fmt(v) + "% (" + Calc.grade(v) + ")");
         });
     }
@@ -385,7 +435,8 @@ public class MainActivity extends Activity {
         head.addView(text("Analysis", 20, MAROON, true));
         head.addView(text("Grading: EE1 ≥90 · EE2 ≥75 · ME1 ≥58 · ME2 ≥41 · AE1 ≥31 · "
                 + "AE2 ≥21 · BE1 ≥11 · BE2 below 11. Missing marks excluded.", 14, MUTED, false));
-        List<Db.Mark> all = db.marks().all();
+        filterCard(false);
+        List<Db.Mark> all = filteredMarks();
         if (all.isEmpty()) { LinearLayout c = card(); empty(c, "No marks yet — analysis appears here."); return; }
 
         // Per-learner totals/means/positions
@@ -415,7 +466,9 @@ public class MainActivity extends Activity {
         s.addView(text("Subject means", 18, MAROON, true));
         for (Map.Entry<String, List<Double>> e : bySubject.entrySet()) {
             double mean = Calc.mean(e.getValue());
+            double mx=0,mn=100; for(double v:e.getValue()){mx=Math.max(mx,v);mn=Math.min(mn,v);}
             s.addView(text(e.getKey() + " — mean " + Calc.fmt(mean) + " · " + Calc.grade(mean)
+                    + " · highest " + Calc.fmt(mx) + " · lowest " + Calc.fmt(mn)
                     + " (" + e.getValue().size() + " marks)", 16, INK, false));
         }
         List<Double> allScores = new ArrayList<>();
@@ -433,10 +486,11 @@ public class MainActivity extends Activity {
         head.addView(text("Report Cards", 20, MAROON, true));
         head.addView(text("View, save as PDF, print or share — generated on this phone.",
                 14, MUTED, false));
-        List<Db.Learner> learners = db.learners().all();
+        filterCard(true);
+        List<Db.Learner> learners = filteredLearners();
         if (learners.isEmpty()) { LinearLayout c = card(); empty(c, "Add learners and marks first."); return; }
         for (Db.Learner l : learners) {
-            List<Db.Mark> ms = db.marks().forLearner(l.id);
+            List<Db.Mark> ms = filteredMarksFor(l.id);
             LinearLayout c = card();
             c.addView(text(l.name, 18, INK, true));
             c.addView(text(join(" · ", l.grade, l.stream, ms.size() + " subjects"), 14, MUTED, false));
@@ -447,14 +501,15 @@ public class MainActivity extends Activity {
         }
     }
     private String reportText(Db.Learner l) {
-        List<Db.Mark> ms = db.marks().forLearner(l.id);
+        List<Db.Mark> ms = filteredMarksFor(l.id);
         StringBuilder sb = new StringBuilder();
         sb.append(schoolName().toUpperCase(Locale.US)).append("\n");
         if (!motto().isEmpty()) sb.append(motto()).append("\n");
         sb.append("REPORT CARD\n\n");
         sb.append("Name: ").append(l.name).append("\n");
         if (!l.admissionNo.isEmpty()) sb.append("Admission No: ").append(l.admissionNo).append("\n");
-        sb.append("Class: ").append(join(" ", l.grade, l.stream)).append("\n\n");
+        sb.append("Class: ").append(join(" ", l.grade, l.stream)).append("\n");
+        sb.append("Exam: ").append(fExam).append(" · ").append(fTerm).append(" ").append(fYear).append("\n\n");
         List<Double> scores = new ArrayList<>();
         for (Db.Mark m : ms) {
             scores.add(m.score);
@@ -470,13 +525,13 @@ public class MainActivity extends Activity {
               .append(" (").append(Calc.gradeLabel(Calc.grade(mean))).append(")");
         // Position among learners with marks
         Map<Long, List<Double>> byLearner = new LinkedHashMap<>();
-        for (Db.Mark m : db.marks().all())
-            addTo(byLearner, m.learnerId, m.score);
+        for (Db.Mark m : filteredMarks()) { Db.Learner o=db.learners().byId(m.learnerId);
+            if(o!=null&&o.grade.equalsIgnoreCase(l.grade)&&o.stream.equalsIgnoreCase(l.stream)) addTo(byLearner, m.learnerId, m.score); }
         if (byLearner.containsKey(l.id)) {
             List<Double> totals = new ArrayList<>();
             for (List<Double> v : byLearner.values()) totals.add(Calc.total(v));
             sb.append("\nPosition: ").append(Calc.position(Calc.total(scores), totals))
-              .append(" of ").append(totals.size());
+              .append(" of ").append(totals.size()).append(" in class");
         }
         sb.append("\n\nGenerated by Mukuyu Independent app (offline, on-device).");
         return sb.toString();
@@ -696,26 +751,29 @@ public class MainActivity extends Activity {
     }
     private void markLists(){
         LinearLayout head=card(); head.addView(text("Mark lists",22,MAROON,true));
-        head.addView(text("All recorded marks, by subject. Missing marks excluded, never zero.",14,MUTED,false));
+        head.addView(text("Marks by subject for selected grade/stream/term/year/exam. Missing marks excluded, never zero.",14,MUTED,false));
+        filterCard(false);
         Map<Long,String> names=learnerNames();
-        if(db.marks().all().isEmpty()){LinearLayout c=card();empty(c,"No marks yet.");return;}
+        List<Db.Mark> fmarks=filteredMarks();
+        if(fmarks.isEmpty()){LinearLayout c=card();empty(c,"No marks for this filter.");return;}
         String subj="";
-        for(Db.Mark m:db.marks().all()){
+        for(Db.Mark m:fmarks){
             if(!m.subject.equals(subj)){subj=m.subject;LinearLayout h=card();h.addView(text(subj,18,MAROON,true));}
             LinearLayout c=card();
             c.addView(text(nameOf(names,m.learnerId)+" — "+Calc.fmt(m.score)+"% · "+Calc.grade(m.score),16,INK,false));
-            c.addView(text(m.term+" "+m.year,13,MUTED,false));
+            c.addView(text(m.exam+" · "+m.term+" "+m.year,13,MUTED,false));
         }
         button(head,"↗ Share mark list",v->{
             StringBuilder sb=new StringBuilder(schoolName()+" MARK LIST\n");
-            for(Db.Mark m:db.marks().all()) sb.append(m.subject).append(": ").append(nameOf(names,m.learnerId)).append(" ").append(Calc.fmt(m.score)).append("% ").append(Calc.grade(m.score)).append("\n");
+            for(Db.Mark m:fmarks) sb.append(m.subject).append(": ").append(nameOf(names,m.learnerId)).append(" ").append(Calc.fmt(m.score)).append("% ").append(Calc.grade(m.score)).append("\n");
             shareText(sb.toString(),"Mark list");
         });
     }
     private void progress(){
         LinearLayout head=card(); head.addView(text("Students progress",22,MAROON,true));
-        for(Db.Learner l:db.learners().all()){
-            List<Db.Mark> ms=db.marks().forLearner(l.id); List<Double> sc=new ArrayList<>();
+        filterCard(true);
+        for(Db.Learner l:filteredLearners()){
+            List<Db.Mark> ms=filteredMarksFor(l.id); List<Double> sc=new ArrayList<>();
             for(Db.Mark m:ms) sc.add(m.score);
             LinearLayout c=card(); c.addView(text(l.name,18,INK,true));
             c.addView(text(join(" · ",l.grade,l.stream),14,MUTED,false));
@@ -843,7 +901,7 @@ public class MainActivity extends Activity {
         JSONArray marks = new JSONArray();
         for (Db.Mark m : db.marks().all()) marks.put(new JSONObject()
                 .put("learnerId", m.learnerId).put("subject", m.subject)
-                .put("term", m.term).put("year", m.year).put("score", m.score));
+                .put("term", m.term).put("exam", m.exam).put("year", m.year).put("score", m.score));
         root.put("marks", marks);
         JSONArray tt = new JSONArray();
         for (Db.TimetableEntry t : db.timetable().all()) tt.put(new JSONObject()
@@ -876,7 +934,10 @@ public class MainActivity extends Activity {
                 l.name = o.optString("name"); l.admissionNo = o.optString("admissionNo");
                 l.grade = o.optString("grade"); l.stream = o.optString("stream");
                 l.guardian = o.optString("guardian"); l.phone = o.optString("phone");
-                stampLearner(l); idMap.put(o.optLong("id"), db.learners().insert(l));
+                for(Db.Learner old:db.learners().all())
+                    if((!l.admissionNo.isEmpty()&&l.admissionNo.equalsIgnoreCase(old.admissionNo))
+                    ||(l.name.equalsIgnoreCase(old.name)&&l.grade.equalsIgnoreCase(old.grade)&&l.stream.equalsIgnoreCase(old.stream))){l.id=old.id;l.uuid=old.uuid;break;}
+                stampLearner(l); long nid=l.id==0?db.learners().insert(l):l.id; if(l.id!=0)db.learners().update(l); idMap.put(o.optLong("id"), nid);
             }
             JSONArray staff = root.optJSONArray("staff");
             if (staff != null) for (int i = 0; i < staff.length(); i++) {
@@ -893,9 +954,11 @@ public class MainActivity extends Activity {
                 if (newId == null) continue;
                 Db.Mark m = new Db.Mark();
                 m.learnerId = newId; m.subject = o.optString("subject");
-                m.term = o.optString("term", "Term 1"); m.year = o.optString("year");
+                m.term = o.optString("term", "Term 1"); m.exam = normExam(o.optString("exam", "CAT 1")); m.year = o.optString("year");
                 m.score = o.optDouble("score");
-                stampMark(m); db.marks().insert(m);
+                for(Db.Mark old:db.marks().forLearner(m.learnerId))
+                    if(old.subject.equalsIgnoreCase(m.subject)&&old.term.equals(m.term)&&old.year.equals(m.year)&&old.exam.equals(m.exam)){m.id=old.id;m.uuid=old.uuid;break;}
+                stampMark(m); if(m.id==0)db.marks().insert(m); else db.marks().update(m);
             }
             JSONArray tt = root.optJSONArray("timetable");
             if (tt != null) for (int i = 0; i < tt.length(); i++) {
@@ -934,6 +997,8 @@ public class MainActivity extends Activity {
         }
     }
 
+    static String normExam(String e){String s=e==null?"":e.trim().toUpperCase(Locale.US).replace(" ","");
+        return s.equals("CAT2")?"CAT 2":"CAT 1";}
     private static String nameOf(Map<Long, String> names, long id) {
         String n = names.get(id); return n == null ? "Learner" : n;
     }

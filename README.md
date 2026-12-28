@@ -90,3 +90,11 @@ Settings, Calendar, Music/Videos/TV (internet-required streaming links).
 Maroon/gold branding, Hard Work Pays, Grade 7-9 hero. Generic local records
 for textbooks/services/feedback/notifications/newsletters/mail log/calendar.
 Still independent: local DB + own Supabase teacher sync, not website DB.
+
+## v3 website-style marks
+- 9 real subjects, CAT 1/CAT 2 exam field (Room v4 migration, non-destructive), term/year.
+- Grade/stream/term/year/exam filters + learner search on Learners, Enter marks,
+  Analysis, Report cards, Mark lists, Students progress. Totals/mean/position/
+  EE1–BE2 grading; missing marks excluded. Position is within learner's class.
+- Backup import/export and Supabase sync preserve exam; re-import dedupes
+  learners and marks. Real learner/marks data is never in repo — import privately.

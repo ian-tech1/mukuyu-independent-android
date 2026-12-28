@@ -170,7 +170,7 @@ public final class SyncManager {
             }
             rows.put(row(schoolId, "mark", m.uuid, m.updatedAt, m.deleted, m.deviceId,
                     new JSONObject().put("learnerUuid", learnerUuid).put("subject", m.subject)
-                            .put("term", m.term).put("year", m.year).put("score", m.score)));
+                            .put("term", m.term).put("exam", m.exam).put("year", m.year).put("score", m.score)));
             max = Math.max(max, m.updatedAt);
         }
         for (Db.TimetableEntry t : db.timetable().allSync()) if (t.updatedAt > since) {
@@ -253,7 +253,7 @@ public final class SyncManager {
                 m.learnerUuid = p.optString("learnerUuid");
                 Db.Learner l = db.learners().byUuid(m.learnerUuid);
                 m.learnerId = l == null ? 0 : l.id;
-                m.subject = p.optString("subject"); m.term = p.optString("term", "Term 1");
+                m.subject = p.optString("subject"); m.term = p.optString("term", "Term 1"); m.exam = MainActivity.normExam(p.optString("exam", "CAT 1"));
                 m.year = p.optString("year"); m.score = p.optDouble("score");
                 if (m.id == 0) db.marks().insert(m); else db.marks().update(m);
                 return true;

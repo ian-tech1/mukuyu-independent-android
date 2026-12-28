@@ -54,6 +54,7 @@ public final class Db {
         public long learnerId; public String learnerUuid = "";
         public String subject = "";
         public String term = "Term 1"; // Term 1/2/3
+        public String exam = "CAT 1"; // CAT 1 / CAT 2
         public String year = "";
         public double score;           // out of 100
     }
@@ -147,7 +148,7 @@ public final class Db {
     }
 
     @Database(entities = {Learner.class, Staff.class, Mark.class, TimetableEntry.class,
-            DocumentMeta.class, Setting.class, Record.class}, version = 3, exportSchema = false)
+            DocumentMeta.class, Setting.class, Record.class}, version = 4, exportSchema = false)
     public abstract static class AppDb extends RoomDatabase {
         public abstract LearnerDao learners();
         public abstract StaffDao staff();
@@ -176,6 +177,11 @@ public final class Db {
             db.execSQL("CREATE TABLE IF NOT EXISTS records (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, type TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, date TEXT NOT NULL, addedAt INTEGER NOT NULL)");
         }
     };
+    static final Migration MIGRATION_3_4 = new Migration(3, 4) {
+        @Override public void migrate(SupportSQLiteDatabase db) {
+            db.execSQL("ALTER TABLE marks ADD COLUMN exam TEXT NOT NULL DEFAULT 'CAT 1'");
+        }
+    };
     private static AppDb instance;
     public static synchronized AppDb get(Context ctx) {
         if (instance == null) {
@@ -184,7 +190,7 @@ public final class Db {
                     // Small on-device data set; main-thread queries keep v1 simple
                     // and instant. Revisit if records grow into the thousands.
                     .allowMainThreadQueries()
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build();
         }
         return instance;
